@@ -7,6 +7,7 @@ import LossTrendChart from '@/components/LossTrendChart.vue'
 import ProfitChart from '@/components/ProfitChart.vue'
 import ChartLabel from '@/components/ChartLabel.vue'
 import BarList from '@/components/BarList.vue'
+import CapitalProfitTable from '@/components/CapitalProfitTable.vue'
 import { reportService } from '@/services/reportService'
 import { transportService } from '@/services/transportService'
 import { financeService } from '@/services/financeService'
@@ -224,7 +225,7 @@ const pTiles = computed(() => {
   const s = pSum.value; const r = pData.value?.summary
   if (!s) return []
   return [
-    { key: 'in', label: 'รายรับ (บิลโรงงาน)', value: formatMoney(s.revenue), sub: `${r.billTrips}/${r.trips} เที่ยวมียอดบิล` },
+    { key: 'in', label: 'รายรับ (บิลโรงงาน)', value: formatMoney(s.revenue), sub: `${r.trips} เที่ยวที่จัดส่งเรียบร้อย` },
     { key: 'out', label: 'รายจ่ายรวม', value: formatMoney(s.expense), sub: `ซื้อยาง ${formatMoney(r.purchase)}` },
     { key: s.profit < 0 ? 'loss' : 'net', label: 'กำไรสุทธิ', value: formatMoney(s.profit), sub: s.margin != null ? `อัตรากำไร ${formatNumber(s.margin)}% ของรายรับ` : 'ยังไม่มีรายรับ' },
     { key: 'kg', label: 'กำไรต่อ กก.', value: r.factoryNetKg > 0 ? formatMoney(s.profit / r.factoryNetKg) : '–', sub: `โรงงานชั่งได้ ${formatKg(r.factoryNetKg)}` },
@@ -247,7 +248,7 @@ const xName = (g) => (g === 'month' ? 'เดือน' : g === 'week' ? 'สั
 // ทางลัดไปยังแต่ละกราฟ
 const NAV = computed(() => [
   { id: 'c-buy', label: 'ยอดรับซื้อ' },
-  ...(canTransport.value ? [{ id: 'c-profit', label: 'รายรับ-รายจ่าย-กำไร' }] : []),
+  ...(canTransport.value ? [{ id: 'c-profit', label: 'รายรับ-รายจ่าย-กำไร' }, { id: 'c-capital', label: 'ยอดต้นทุน/กำไร ร้าน' }] : []),
   { id: 'c-price', label: 'ราคารับซื้อ' },
   ...(canTransport.value ? [{ id: 'c-loss', label: 'น้ำหายระหว่างขนส่ง' }] : []),
   { id: 'c-cust', label: 'รายลูกค้า' },
@@ -342,7 +343,7 @@ function pick(key) { customer.value = customer.value === key ? null : key }
       <div class="panel__head">
         <ChartLabel
           tag="กำไร" tone="green" title="รายรับ - รายจ่าย - กำไรสุทธิ"
-          desc="แท่งเขียว = เงินที่ได้จากบิลโรงงาน · แท่งส้ม = รายจ่ายรวม (ซื้อยาง + ค่าคนงาน + ค่าขนส่ง + อื่น ๆ) · เส้นน้ำเงิน = กำไรสุทธิ (จุดแดง = ขาดทุน)"
+          desc="นับเฉพาะวันที่ซื้อยางที่ จัดส่งเรียบร้อยแล้ว (ขายให้โรงงานครบและได้ยอดบิลแล้ว) · แท่งเขียว = เงินที่ได้จากบิลโรงงาน · แท่งส้ม = รายจ่ายรวม (ซื้อยาง + ค่าคนงาน + ค่าขนส่ง + อื่น ๆ) · เส้นน้ำเงิน = กำไรสุทธิ (จุดแดง = ขาดทุน)"
           :x="xName(pGroup)" y="จำนวนเงิน (บาท) — เส้นดำ = 0"
         />
         <div class="tools">
@@ -359,19 +360,25 @@ function pick(key) { customer.value = customer.value === key ? null : key }
           <span class="ptile__sub">{{ t.sub }}</span>
         </div>
       </div>
-      <p v-if="pData && !pHasData" class="state">ไม่มีรายรับ/รายจ่ายในช่วงที่เลือก</p>
+      <p v-if="pData?.excluded?.days" class="pnote">ยังไม่นับ {{ pData.excluded.days }} วันที่ซื้อยาง (ต้นทุนซื้อยาง {{ formatMoney(pData.excluded.purchase) }}) เพราะยังขายไม่จบ — มียางรอขาย/กำลังจัดส่ง/รอยอดบิลโรงงาน จะเข้าตารางนี้เมื่อจัดส่งเรียบร้อยแล้ว</p>
+      <p v-if="pData && !pHasData" class="state">ไม่มีวันที่จัดส่งเรียบร้อยแล้วในช่วงที่เลือก</p>
       <ProfitChart v-else-if="pData" :points="pData.series" :group-by="pData.range.groupBy" :class="{ busy: pLoading }" />
       <p v-else-if="pLoading" class="state">กำลังโหลด…</p>
       <ul v-if="pHasData" class="legend" aria-hidden="true">
         <li><i class="lg" style="background: #4ade80; height: 8px" /> รายรับ</li>
         <li><i class="lg" style="background: #fbbf24; height: 8px" /> รายจ่ายรวม</li>
         <li><i class="lg" style="background: #2563eb" /> กำไรสุทธิ</li>
-        <li class="legend__gap">คิดตามวันที่เกิดรายการ: ซื้อยางวันหนึ่งแต่ขายอีกวัน จะเห็นขาดทุนชั่วคราว — ดูช่วงยาว/รายสัปดาห์จะตรงกว่า</li>
+        <li class="legend__gap">แสดงตาม “วันที่ซื้อยาง” ของวันที่จัดส่งเรียบร้อยแล้ว · บิลโรงงานที่รวมยางหลายวันแบ่งรายรับตามน้ำหนักของแต่ละวัน</li>
       </ul>
       <div v-if="expenseItems.length" class="exp">
         <ChartLabel tag="สัดส่วน" tone="amber" title="รายจ่ายไปอยู่ที่ไหนบ้าง" desc="แบ่งรายจ่ายรวมของช่วงที่เลือก (แท่งยาว = จ่ายมาก · % = สัดส่วนของรายจ่ายทั้งหมด)" />
         <BarList :items="expenseItems" :format="formatMoney" />
       </div>
+    </div>
+
+    <!-- ยอดต้นทุน/กำไร ร้าน: ต้นทุนทบยอด + กำไร แยกวัน/เดือน/ปี แบ่งหน้าที่ server (เฉพาะผู้จัดการ/ผู้ดูแลระบบ) -->
+    <div v-if="canTransport" id="c-capital" class="panel">
+      <CapitalProfitTable />
     </div>
 
     <!-- ความผันผวนของราคารับซื้อรายวัน -->
@@ -479,6 +486,7 @@ function pick(key) { customer.value = customer.value === key ? null : key }
 </template>
 
 <style scoped>
+.pnote { margin: 4px 0 8px; padding: 7px 12px; border-radius: 10px; background: #fffbeb; color: #b45309; font-size: 12px; font-weight: 600; line-height: 1.5; }
 .rep { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
 .head { padding-top: 16px; }
 h1 { font-size: 24px; font-weight: 800; letter-spacing: -.4px; color: var(--slate-900); line-height: 32px; }

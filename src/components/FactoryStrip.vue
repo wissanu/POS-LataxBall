@@ -7,7 +7,8 @@ import { useCartStore } from '@/stores/cart'
 import { useAuthStore } from '@/stores/auth'
 import { useFactoryDayStore } from '@/stores/factoryDay'
 import { usePriceBoardStore } from '@/stores/priceBoard'
-import { orderService } from '@/services/orderService'
+import { useProfitFilterStore } from '@/stores/profitFilter'
+import CustomerDrcPicker from './CustomerDrcPicker.vue'
 import { useToast } from '@/composables/useToast'
 import { formatMoney, formatNumber, round2, sanitizeDecimal, toNumber } from '@/utils/format'
 
@@ -43,27 +44,14 @@ async function save() {
 }
 async function useSuggestion() { input.value = String(day.suggestion); await save() }
 
-// ---- แผงคาดการณ์ ----
-const customerReady = computed(() => (cart.customerType === 'member' ? !!cart.member : !!cart.cleanName))
+// ---- แผงคาดการณ์ (ค่า DRC มาจาก store กลางตัวเดียวกับที่กรองเกรด) ----
+const pf = useProfitFilterStore()
+const customerReady = computed(() => pf.customerReady)
 const cupLines = computed(() => cart.lines.filter((l) => (l.productType ?? 'CUP_LUMP') !== 'FOAM' && cart.netOf(l) > 0))
 const hasFoam = computed(() => cart.lines.some((l) => l.productType === 'FOAM'))
 const show = computed(() => cupLines.value.length > 0 && customerReady.value)
-
-const est = ref(null)
-const estError = ref('')
-let timer = null; let req = 0
-async function fetchEst() {
-  const id = ++req
-  try {
-    const r = await orderService.estimate({ customer: cart.customer, ...(board.isBackdated ? { billDate: board.date } : {}), ...(cart.dryness ? { dryness: cart.dryness } : {}), ...(cart.porosity ? { porosity: cart.porosity } : {}), ...(cart.knifeCount ? { knifeCount: cart.knifeCount } : {}) })
-    if (id === req) { est.value = r; estError.value = '' }
-  } catch { if (id === req) { est.value = null; estError.value = 'คาดการณ์ DRC ไม่สำเร็จ' } }
-}
-watch(() => [show.value, cart.customerType, cart.memberId, cart.cleanName, cart.dryness, cart.porosity, cart.knifeCount, date.value], () => {
-  clearTimeout(timer)
-  if (!show.value) { est.value = null; return }
-  timer = setTimeout(fetchEst, 350)
-}, { immediate: true })
+const est = computed(() => pf.est)
+const estError = computed(() => pf.error)
 
 const calc = computed(() => {
   const kg = round2(cupLines.value.reduce((a, l) => a + cart.netOf(l), 0))
@@ -92,6 +80,8 @@ const signed = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${formatMoney(v)}
       <p v-if="day.loaded && day.price == null" class="fs__warn">ยังไม่ได้กำหนดราคาโรงงาน<template v-if="day.suggestion != null"> · ระบบประเมิน <button type="button" class="fs__sug" :disabled="!canSet" @click="useSuggestion">ใช้ {{ formatNumber(day.suggestion) }}</button></template></p>
       <p v-else-if="day.error" class="fs__warn">{{ day.error }}</p>
     </div>
+
+    <CustomerDrcPicker class="fs__pick" />
 
     <div v-if="show" class="fs__est" role="status" aria-live="polite">
       <div class="c"><small>ราคาที่รับซื้อ (เฉลี่ย)</small><b>{{ formatNumber(calc.buy) }}</b><span>บาท/กก. · {{ formatNumber(calc.kg) }} กก.</span></div>

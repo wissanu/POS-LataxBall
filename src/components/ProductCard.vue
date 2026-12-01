@@ -1,11 +1,14 @@
 <script setup>
 import LumpImage from './LumpImage.vue'
-import { formatNumber } from '@/utils/format'
+import { formatMoney, formatNumber } from '@/utils/format'
+
+const signed = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${formatMoney(Math.abs(v))}`
 
 defineProps({
   product: { type: Object, required: true }, // { id, name, price (บาท/กก.) }
   selectable: Boolean, // โหมดเลือกเพื่อ discard: คลิก = ติ๊กเลือก (ไม่เปิดหน้าเลือกภาชนะ)
   selected: Boolean,
+  profit: { type: Object, default: null }, // { perKg, net, ok } กำไรคาดการณ์ของเกรดนี้ (ยางก้อนถ้วย · เมื่อเลือกลูกค้าแล้ว)
 })
 defineEmits(['select'])
 </script>
@@ -16,6 +19,11 @@ defineEmits(['select'])
     :aria-label="`${product.name} ${formatNumber(product.price)} บาทต่อกิโลกรัม ${selectable ? (selected ? 'เลือกอยู่' : 'เลือกเพื่อ discard') : 'เลือกภาชนะ'}`" @click="$emit('select', product)"
   >
     <span v-if="selectable" class="check" :class="{ 'check--on': selected }" aria-hidden="true">{{ selected ? '✓' : '' }}</span>
+    <span v-if="profit && !selectable" class="pf" :class="profit.ok ? 'pf--ok' : 'pf--no'">
+      <span>กำไร/กก. <b>{{ signed(profit.perKg) }}</b></span>
+      <span>สุทธิคาดการณ์ <b>{{ profit.net == null ? '—' : signed(profit.net) }}</b></span>
+    </span>
+    <span v-if="profit && !selectable && profit.low" class="pf-low">กำไรต่ำกว่าเกณฑ์ขั้นต่ำ</span>
     <span class="thumb"><LumpImage /></span>
     <h3>{{ product.name }}</h3>
     <span class="foot">
@@ -26,6 +34,10 @@ defineEmits(['select'])
 </template>
 
 <style scoped>
+.pf { display: flex; justify-content: space-between; gap: 6px; margin-bottom: 8px; padding: 5px 9px; border-radius: 9px; font-size: 11px; font-weight: 600; line-height: 1.35; }
+.pf b { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.pf-low { margin: -4px 0 8px; font-size: 10.5px; font-weight: 600; color: #b91c1c; }
+.pf--ok { background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; } .pf--no { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
 .card {
   position: relative; display: flex; flex-direction: column; width: 100%; text-align: left; padding: 12px;
   background: #fff; border: 1px solid var(--slate-100); border-radius: var(--radius-lg);

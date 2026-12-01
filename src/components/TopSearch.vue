@@ -19,12 +19,11 @@ const route = useRoute()
 const orders = useOrderStore()
 const find = useSearchStore()
 
-const mode = computed(() => (route.name === 'orders' ? 'orders' : route.name === 'new-order' ? 'grades' : route.name === 'customers' ? 'customers' : 'off'))
+const mode = computed(() => (route.name === 'orders' ? 'orders' : route.name === 'customers' ? 'customers' : 'off'))
 const placeholder = computed(() => ({
   orders: 'ค้นหาลูกค้า / ชื่อ / เลขที่ใบ / ขายแล้ว-ยังไม่ขาย / ช่วงวันเวลา',
-  grades: 'ค้นหาเกรด เช่น A+, B, C+',
   customers: 'ค้นหาชื่อลูกค้า เช่น พี่มอด',
-  off: 'ค้นหาได้ที่หน้ารายการออเดอร์, รับออเดอร์ใหม่ และข้อมูลลูกค้า',
+  off: 'ค้นหาได้ที่หน้ารายการออเดอร์ และข้อมูลลูกค้า',
 }[mode.value]))
 
 const root = ref(null)

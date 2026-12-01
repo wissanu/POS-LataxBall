@@ -34,6 +34,7 @@ export const useCartStore = defineStore('cart', () => {
   const memberId = ref(null)
   const customerName = ref('') // ชื่อลูกค้า (เฉพาะลูกค้าทั่วไป/สวน — ไม่บังคับ) ไว้ดูย้อนหลังว่ายางของใคร
   const additions = ref([]) // { id, scope, mode, value }
+  const comment = ref('') // ข้อความเฝ้าระวัง/note ของบิลนี้ → แสดงที่หน้า ข้อมูลลูกค้า และบิลขายโรงงานรายลูกค้า
   const photos = ref([]) // รูปยางของบิลนี้ (ไม่บังคับ ≤ 6): [{ id, image, thumb }] data URL ที่ย่อแล้ว — ส่งไปพร้อมบิล
 
   // ---- customer ----
@@ -132,6 +133,7 @@ export const useCartStore = defineStore('cart', () => {
     porosity.value = null
     knifeCount.value = null
     photos.value = []
+    comment.value = ''
     memberId.value = null
     customerName.value = ''
   }
@@ -146,6 +148,7 @@ export const useCartStore = defineStore('cart', () => {
       ...(dryness.value ? { dryness: dryness.value } : {}),
       ...(porosity.value ? { porosity: porosity.value } : {}),
       ...(knifeCount.value ? { knifeCount: knifeCount.value } : {}),
+      ...(comment.value.trim() ? { comment: comment.value.trim() } : {}),
       ...(photos.value.length ? { photos: photos.value.map((p) => ({ image: p.image, thumb: p.thumb })) } : {}),
       items: lines.value.map((l) => ({ productId: l.productId, containerId: l.containerId, gross: toNumber(l.gross) })),
       additions: additionRows.value
@@ -161,7 +164,7 @@ export const useCartStore = defineStore('cart', () => {
 
   return {
     holdStatus, dryness, porosity, knifeCount, sharePct, sharePctValid, grossTotal, shareDeduction,
-    photos, lines, customerType, memberId, customerName, cleanName, member, customer, additions, additionRows,
+    comment, photos, lines, customerType, memberId, customerName, cleanName, member, customer, additions, additionRows,
     tareOf, netOf, amountOf, totalNet, subtotal, lineAdditionOf, additionAmount, total, linesOf,
     addAddition, updateAddition, removeAddition,
     setGroup, setGross, removeLine, clear, reset, submit,

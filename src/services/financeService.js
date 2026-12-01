@@ -23,6 +23,10 @@ import { http } from './http'
 export const financeService = {
   // page / pageSize = แบ่งหน้า "รอบขายในช่วงนี้" (trips) ที่ server · ตอบ tripsPage: { page, pageSize, total, totalPages } และ summary.lossPct (สูญเสียน้ำรวมทุกเที่ยวในช่วง)
   range: (from, to, page = 1, pageSize = 10) => http.get('/finance/range', { params: { from, to, page, pageSize } }).then((r) => r.data),
+  // GET /finance/capital?unit=day|month|year&page&pageSize — "ยอดต้นทุน/กำไร ร้าน" แบ่งหน้าที่ server (ใหม่สุดก่อน)
+  //   -> { unit, page, pageSize, total, totalPages, totals: { cost, revenue, profit },
+  //        rows: [{ key (YYYY-MM-DD | YYYY-MM | YYYY), purchase, expenses, cost, cumCost, revenue, profit, cumRevenue, cumProfit }] }
+  capital: (unit, page = 1, pageSize = 10) => http.get('/finance/capital', { params: { unit, page, pageSize } }).then((r) => r.data),
   daily: (date) => http.get('/finance/daily', { params: { date } }).then((r) => r.data),
   saveExpenses: (date, payload) => http.put(`/finance/expenses/${date}`, payload).then((r) => r.data),
   report: (params) => http.get('/finance/report', { params }).then((r) => r.data),

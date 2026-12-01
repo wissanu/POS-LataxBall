@@ -233,6 +233,11 @@ async function send(status, message) {
         </ul>
       </section>
 
+      <label class="cmt">
+        <span><AppIcon name="message" :size="13" /> comment เฝ้าระวังลูกค้า <small>(ไม่บังคับ · ไปแสดงที่หน้าข้อมูลลูกค้าและบิลขายโรงงาน)</small></span>
+        <textarea v-model="cart.comment" rows="2" maxlength="500" placeholder="เช่น ยางเปียกกว่าปกติ / มีเศษดินปน — ไว้เช็คย้อนหลังเมื่อส่งโรงงานแล้ว" />
+      </label>
+
       <PhotoPicker />
 
       <div class="hold" role="radiogroup" aria-label="สถานะยาง">
@@ -317,6 +322,9 @@ async function send(status, message) {
 </template>
 
 <style scoped>
+.cmt { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; padding: 8px 10px; border: 1px dashed var(--slate-200); border-radius: var(--radius-md); background: #fff; }
+.cmt > span { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; color: var(--slate-800); } .cmt small { font-weight: 500; color: var(--slate-400); }
+.cmt textarea { width: 100%; padding: 6px 9px; border: 1px solid var(--slate-200); border-radius: 9px; font: inherit; font-size: 13px; resize: vertical; }
 .alert { font-size: 13px; line-height: 1.7; color: var(--slate-700); } .alert--sub { margin-top: 6px; color: #b45309; font-weight: 600; }
 .alert__in { margin-top: 10px; width: 100%; height: 38px; padding: 0 12px; border: 1px solid var(--slate-200); border-radius: 10px; font: inherit; font-size: 14px; }
 .panel { width: 384px; flex: none; padding: 17px; display: flex; flex-direction: column; background: var(--glass-strong); min-height: 0; }

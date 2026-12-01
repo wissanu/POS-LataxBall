@@ -16,6 +16,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
 import { useOrderStore } from '@/stores/orders'
 import { useSearchStore } from '@/stores/search'
+import { useProfitFilterStore } from '@/stores/profitFilter'
 import { useSettingsStore } from '@/stores/settings'
 import { useToast } from '@/composables/useToast'
 import { getErrorMessage } from '@/services/http'
@@ -28,6 +29,7 @@ const cart = useCartStore()
 const orders = useOrderStore()
 const settings = useSettingsStore()
 const find = useSearchStore()
+const pf = useProfitFilterStore()
 const toast = useToast()
 const router = useRouter()
 const route = useRoute()
@@ -87,8 +89,10 @@ const groups = computed(() => {
     if (!by.has(code)) by.set(code, [])
     by.get(code).push(p)
   }
-  return [...by.entries()].sort((a, b) => (order.indexOf(a[0]) + 99) % 99 - (order.indexOf(b[0]) + 99) % 99).map(([code, items]) => ({ code, label: labels.get(code) ?? 'ยางก้อนถ้วย', items }))
+  return [...by.entries()].sort((a, b) => (order.indexOf(a[0]) + 99) % 99 - (order.indexOf(b[0]) + 99) % 99).map(([code, items]) => ({ code, label: labels.get(code) ?? 'ยางก้อนถ้วย', total: items.length, items: code === 'FOAM' || !profitOn.value ? items : items.filter((p) => pf.gradeProfit(p.price)?.ok) }))
 })
+// เลือกลูกค้าแล้ว → ยางก้อนถ้วยแสดงเฉพาะราคาที่กำไร ≥ เกณฑ์ขั้นต่ำ (ค่าประมาณ DRC) (ปิดได้ด้วยปุ่ม "แสดงทั้งหมด" · โหมดเลือกเพื่อ discard แสดงครบเสมอ)
+const profitOn = computed(() => pf.filtering && !selecting.value)
 const products = computed(() => {
   const q = query.value
   if (!q) return board.products
@@ -262,8 +266,21 @@ function openDrafts() {
 
       <template v-else>
         <template v-for="grp in groups" :key="grp.code">
-          <h2 class="grp">{{ grp.label }} <small>{{ new Set(grp.items.map((x) => x.grade)).size }} เกรด · {{ grp.items.length }} ราคา</small></h2>
-          <ProductCard v-for="p in grp.items" :key="p.id" :product="p" :selectable="selecting" :selected="picked.has(p.id)" @select="onCard" />
+          <h2 class="grp">{{ grp.label }} <small>{{ new Set(grp.items.map((x) => x.grade)).size }} เกรด · {{ grp.items.length }} ราคา<template v-if="grp.items.length !== grp.total"> (จากทั้งหมด {{ grp.total }})</template></small></h2>
+          <!-- สรุปกำไรของลูกค้าที่เลือก (เฉพาะยางก้อนถ้วย) -->
+          <div v-if="grp.code !== 'FOAM' && !selecting && pf.customerReady" class="gprofit" :class="{ 'gprofit--warn': !pf.active }" role="status">
+            <template v-if="pf.price == null"><b>กำหนดราคาโรงงานของวันนี้ก่อน</b> จึงจะคิดกำไรรายเกรดและกรองราคาที่ได้กำไรให้ได้</template>
+            <template v-else-if="pf.drc == null">กำลังคำนวณ DRC% ของลูกค้า…</template>
+            <template v-else>
+              <span>ราคาโรงงาน <b>{{ formatNumber(pf.price) }}</b> × DRC <b>{{ formatNumber(pf.drc) }}%</b> = รับคืนได้ <b>{{ formatNumber((pf.price * pf.drc) / 100) }}</b> บาท/กก.</span>
+              <span>{{ profitOn ? `แสดงเฉพาะราคาที่กำไร ≥ ${formatNumber(pf.MIN)} บาท/กก. ตามค่าประมาณ DRC · ${grp.items.length}/${grp.total}` : `แสดงทุกเกรด (สีแดง = กำไรต่ำกว่า ${formatNumber(pf.MIN)} บาท/กก. หรือขาดทุน)` }}</span>
+              <span v-if="!pf.ownHistory" class="gprofit__warn">ลูกค้ารายนี้ยังไม่มีประวัติ DRC ของตัวเอง — คิดจากค่าเฉลี่ยร้าน</span>
+              <span class="gprofit__kg">กำไรสุทธิคิดจาก {{ pf.kgBasis.kg == null ? '— (ยังไม่มีน้ำหนัก)' : `${formatNumber(pf.kgBasis.kg)} กก. ${pf.kgBasis.from === 'cart' ? 'ในตะกร้า' : '(เฉลี่ยต่อบิลของลูกค้า)'}` }}</span>
+              <button type="button" class="gprofit__btn" @click="pf.showAll = !pf.showAll">{{ pf.showAll ? 'กรองเฉพาะที่ได้กำไร' : 'แสดงทั้งหมด' }}</button>
+            </template>
+          </div>
+          <p v-if="profitOn && grp.code !== 'FOAM' && !grp.items.length" class="gprofit gprofit--warn gprofit--empty">ไม่มีเกรดที่กำไรถึงเกณฑ์ขั้นต่ำสำหรับลูกค้ารายนี้ที่ราคาโรงงานวันนี้ — ลองปรับราคาโรงงาน หรือกด “แสดงทั้งหมด”</p>
+          <ProductCard v-for="p in grp.items" :key="p.id" :product="p" :selectable="selecting" :selected="picked.has(p.id)" :profit="grp.code !== 'FOAM' && !selecting ? pf.gradeProfit(p.price) : null" @select="onCard" />
         </template>
       </template>
     </div>
@@ -294,6 +311,9 @@ function openDrafts() {
 </template>
 
 <style scoped>
+.gprofit { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 8px 14px; border-radius: var(--radius-md); background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; font-size: 12px; line-height: 1.5; }
+.gprofit b { font-weight: 800; font-variant-numeric: tabular-nums; } .gprofit--warn { background: var(--amber-50); border-color: #fcd34d; color: #92400e; } .gprofit--empty { margin: 0; }
+.gprofit__warn { color: #b45309; font-weight: 600; } .gprofit__kg { color: var(--slate-600); } .gprofit__btn { margin-left: auto; padding: 4px 12px; border-radius: 9px; background: #fff; border: 1px solid currentColor; font-size: 12px; font-weight: 700; color: inherit; }
 .center { flex: 1; min-width: 0; padding: 21px; display: flex; flex-direction: column; }
 .title { padding-bottom: 17px; border-bottom: 1px solid rgba(226, 232, 240, .6); display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .title__main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }

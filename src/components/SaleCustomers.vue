@@ -3,6 +3,8 @@
 //   ราคาโรงงานวันนั้น · ราคาที่รับซื้อ · DRC% (คาดการณ์ ณ ตอนซื้อ) · DRC (จริง) · กำไร/กก. (คาดการณ์/จริง) · กำไรขั้นต้น (คืนทุนไหม) · กำไร (จริง) · รูปภาพ
 //   ดึงตอนกางบิลเท่านั้น (ไม่ดึงล่วงหน้า) · แต่ละคนมี dropdown กางดูรายละเอียด
 import { computed, onMounted, ref } from 'vue'
+import AppIcon from './AppIcon.vue'
+import CommentModal from './CommentModal.vue'
 import PhotoStrip from './PhotoStrip.vue'
 import { billsService } from '@/services/billsService'
 import { getErrorMessage } from '@/services/http'
@@ -14,6 +16,10 @@ const data = ref(null)
 const loading = ref(true)
 const error = ref('')
 const open = ref(new Set())
+const cmOpen = ref(false)
+const cmRow = ref(null)
+const showComments = (r) => { cmRow.value = r; cmOpen.value = true }
+const hasCm = (r) => !!(r.comments?.length || r.note)
 
 async function load() {
   loading.value = true; error.value = ''
@@ -46,16 +52,19 @@ const tone = (r) => (r.grossProfit == null ? 'wait' : r.grossProfit < 0 ? 'bad' 
       <p v-if="data.waitingBill" class="sc__note">ยังรอยอดบิล/DRC% จากโรงงาน — ค่า “จริง” และกำไรจะขึ้นเมื่อกรอกบิลโรงงานแล้ว</p>
       <ul class="sc__list">
         <li v-for="(r, i) in rows" :key="key(r, i)" class="sc__item" :class="`sc__item--${tone(r)}`">
-          <button type="button" class="sc__row" :aria-expanded="open.has(key(r, i))" @click="toggle(key(r, i))">
+          <div class="sc__row" role="button" tabindex="0" :aria-expanded="open.has(key(r, i))" @click="toggle(key(r, i))" @keydown.enter.prevent="toggle(key(r, i))" @keydown.space.prevent="toggle(key(r, i))">
             <span class="chev" :class="{ up: open.has(key(r, i)) }">▸</span>
             <b class="nm">{{ r.name }}</b>
             <span class="tp">{{ TYPE[r.type] }}</span>
             <span class="dt">ซื้อ {{ formatThaiDate(r.date) }}</span>
             <span class="kv">{{ formatKg(r.kg) }}</span>
-            <span class="kv">DRC {{ num(r.estDrcPct, '%') }} → <b>{{ num(r.actualDrcPct, '%') }}</b></span>
+            <span class="kv drcb" :title="r.actualBasis ? BASIS[r.actualBasis] : 'รอ DRC% จากบิลโรงงาน'">DRC% <b>{{ num(r.actualDrcPct, '%') }}</b><small v-if="r.estDrcPct != null"> (คาด {{ num(r.estDrcPct, '%') }})</small></span>
             <span class="kv" :class="{ neg: r.actualProfitPerKg != null && r.actualProfitPerKg < 0 }">กำไร/กก. <b>{{ signed(r.actualProfitPerKg) }}</b></span>
+ <span class="cmcol" @click.stop>
+              <button type="button" class="cmbtn" :class="{ has: hasCm(r) }" :disabled="!hasCm(r)" :title="hasCm(r) ? 'ดู comment' : 'ไม่มี comment'" :aria-label="`comment ของ ${r.name}`" @click.stop="showComments(r)"><AppIcon name="message" :size="15" /><i v-if="hasCm(r)" class="dot" /></button>
+            </span>
             <span v-if="r.recovered != null" class="rec" :class="r.recovered ? 'rec--ok' : 'rec--bad'">{{ r.recovered ? 'คืนทุน' : 'ไม่คืนทุน' }}</span>
-          </button>
+          </div>
           <div v-if="open.has(key(r, i))" class="sc__body">
             <dl class="g">
               <div><dt>ราคาโรงงานวันนั้น</dt><dd>{{ num(r.factoryPriceDay) }}<small>บาท/กก. ยางแห้ง</small></dd></div>
@@ -72,6 +81,7 @@ const tone = (r) => (r.grossProfit == null ? 'wait' : r.grossProfit < 0 ? 'bad' 
           </div>
         </li>
       </ul>
+      <CommentModal v-model="cmOpen" :name="cmRow?.name ?? ''" :comments="cmRow?.comments ?? []" :note="cmRow?.note ?? null" />
       <p class="sc__foot">DRC (จริง) = ยางล็อตที่เป็นของคนเดียวใช้ค่าที่โรงงานวัดตรง ๆ · ล็อตที่ปนหลายคนใช้ค่าที่โมเดลแยกให้ (ถ่วงน้ำหนัก/ความใหม่/ลักษณะยาง ไม่ใช่การถัวเฉลี่ย) · รายได้ของบิลแบ่งตามเนื้อยางแห้งของแต่ละคน</p>
     </template>
   </section>
@@ -87,11 +97,14 @@ const tone = (r) => (r.grossProfit == null ? 'wait' : r.grossProfit < 0 ? 'bad' 
 .sc__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
 .sc__item { border: 1px solid var(--slate-100); border-left: 4px solid var(--slate-300); border-radius: 10px; background: #fff; overflow: hidden; }
 .sc__item--ok { border-left-color: #16a34a; } .sc__item--warn { border-left-color: #d97706; } .sc__item--bad { border-left-color: #dc2626; }
-.sc__row { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 12px; text-align: left; font-size: 12px; color: var(--slate-600); }
+.sc__row { cursor: pointer; width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 12px; text-align: left; font-size: 12px; color: var(--slate-600); }
 .chev { display: inline-block; font-size: 10px; transition: transform .15s; } .chev.up { transform: rotate(90deg); }
 .nm { color: var(--slate-900); font-size: 13px; } .tp { padding: 0 8px; border-radius: 9999px; background: var(--slate-100); font-size: 10.5px; font-weight: 600; }
 .kv { font-variant-numeric: tabular-nums; } .kv b { color: var(--slate-900); } .kv.neg b, .neg { color: #dc2626 !important; }
-.rec { margin-left: auto; padding: 1px 10px; border-radius: 9999px; font-size: 11px; font-weight: 800; border: 1px solid; } .rec--ok { background: #f0fdf4; color: #15803d; border-color: #86efac; } .rec--bad { background: #fef2f2; color: #dc2626; border-color: #fca5a5; }
+.rec { margin-left: 0; padding: 1px 10px; border-radius: 9999px; font-size: 11px; font-weight: 800; border: 1px solid; } .rec--ok { background: #f0fdf4; color: #15803d; border-color: #86efac; } .rec--bad { background: #fef2f2; color: #dc2626; border-color: #fca5a5; }
+.drcb b { font-size: 14px; } .drcb small { font-size: 10.5px; color: var(--slate-500); }
+.cmcol { margin-left: auto; } .cmbtn { position: relative; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; color: var(--slate-300); background: var(--slate-50); } .cmbtn.has { color: #b45309; background: var(--amber-50); border: 1px solid #fcd34d; } .cmbtn:disabled { cursor: default; }
+.cmbtn .dot { position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 9999px; background: #dc2626; }
 .sc__body { padding: 4px 12px 10px; border-top: 1px solid var(--slate-100); display: flex; flex-direction: column; gap: 6px; }
 .g { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
 .g > div { padding: 6px 10px; border-radius: 8px; background: var(--slate-50); display: flex; flex-direction: column; gap: 2px; }

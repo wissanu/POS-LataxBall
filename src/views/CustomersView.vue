@@ -1,11 +1,12 @@
 <script setup>
 // ข้อมูลลูกค้า — รายชื่อลูกค้าที่เคยขายยางให้ร้าน พร้อม "DRC ตอนซื้อเฉลี่ย" รายคน (จากบิลขายโรงงานจริง)
-//   ค้นหาชื่อได้จากช่องค้นหาด้านบนสุด · คลิกลูกค้า → ไปหน้า "ประเมินราคา" ของลูกค้าคนนั้น
+//   ค้นหาชื่อได้จากช่องค้นหาด้านบนสุด · คลิกแถวเพื่อขยาย/ย่อ (ดู DRC% รายรอบ ราคารับซื้อ วันที่ซื้อ comment และใส่ note) · ปุ่ม "ประเมินราคา" → หน้า ประเมินราคา ของลูกค้าคนนั้น
 //   ค่าเฉลี่ยคำนวณสดทุกครั้งที่เปิดหน้า: บิลใหม่ที่กรอกแล้วจึงปรับ DRC ขึ้น/ลงให้เอง (วิธีคิดดูใน "วิธีคำนวณ DRC เฉลี่ย")
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
-import CustomerProfile from '@/components/CustomerProfile.vue'
+import CustomerCard from '@/components/CustomerCard.vue'
+import ModelAccuracy from '@/components/ModelAccuracy.vue'
 import { customerStatsService } from '@/services/customerStatsService'
 import { getErrorMessage } from '@/services/http'
 import { useSearchStore } from '@/stores/search'
@@ -49,7 +50,7 @@ const rows = computed(() => {
 })
 const g = computed(() => data.value?.globalDrcPct ?? null)
 const tone = (c) => (c.drcPct == null || g.value == null ? 'idle' : c.drcPct < g.value - 1 ? 'bad' : c.drcPct > g.value + 1 ? 'ok' : 'mid')
-const open = (c) => router.push({ name: 'estimate', query: { customer: c.key } })
+const open = (c) => router.push({ name: 'estimate', query: { customer: c.key } }) // ปุ่ม "ประเมินราคา" ของแต่ละแถว (เดิมคือคลิกทั้งแถว)
 const trendTxt = (t) => (t == null ? '' : `${t > 0 ? '▲' : t < 0 ? '▼' : '='} ${formatNumber(Math.abs(t))} จุด`)
 </script>
 
@@ -58,7 +59,7 @@ const trendTxt = (t) => (t == null ? '' : `${t > 0 ? '▲' : t < 0 ? '▼' : '='
     <header class="head">
       <div>
         <h1>ข้อมูลลูกค้า</h1>
-        <p>DRC ตอนซื้อเฉลี่ยรายลูกค้า จากบิลขายโรงงานจริง — พิมพ์ชื่อที่ช่องค้นหาด้านบน แล้วคลิกลูกค้าเพื่อประเมินราคาที่ควรรับซื้อ</p>
+        <p>DRC ตอนซื้อเฉลี่ยรายลูกค้า จากบิลขายโรงงานจริง — คลิกแถวเพื่อขยายดูรายรอบ/ใส่ note · กดปุ่มประเมินราคาเพื่อคำนวณราคาที่ควรรับซื้อ</p>
       </div>
       <button type="button" class="lnk" :disabled="loading" @click="load(true)">รีเฟรช<template v-if="updatedAt"> · อัปเดต {{ clock(updatedAt) }}</template></button>
       <label class="sort"><span>เรียง</span>
@@ -79,32 +80,18 @@ const trendTxt = (t) => (t == null ? '' : `${t > 0 ? '▲' : t < 0 ? '▼' : '='
         <p v-if="!rows.length" class="muted">{{ find.customerQuery ? `ไม่พบลูกค้าที่ชื่อตรงกับ “${find.customerQuery}”` : 'ยังไม่มีลูกค้าที่กรอกชื่อ — ใส่ชื่อลูกค้าที่หน้ารับออเดอร์ใหม่ แล้วผูกยางกับบิลขายโรงงานที่หน้า การขนส่ง' }}</p>
         <ul v-else class="list">
           <li v-for="c in rows" :key="c.key">
-            <button type="button" class="row" :class="`row--${tone(c)}`" @click="open(c)">
-              <span class="av">{{ firstLetter(c.name) }}</span>
-              <span class="who">
-                <b>{{ c.name }}</b>
-                <small>{{ TYPE[c.type] }} · ขายให้ร้าน {{ c.orders }} ใบ · {{ formatKg(c.boughtKg) }} · ล่าสุด {{ c.lastBuyDate }}</small>
-                <CustomerProfile :customer="c" compact />
-              </span>
-              <span class="drc">
-                <template v-if="c.drcPct != null">
-                  <b>{{ formatNumber(c.drcPct) }}%</b>
-                  <small>{{ CONF[c.confidence] }} · {{ c.lots }} ล็อต<template v-if="c.trendPct != null"> · <i :class="c.trendPct < 0 ? 'dn' : 'up'">{{ trendTxt(c.trendPct) }}</i></template></small>
-                </template>
-                <template v-else><b class="na">–</b><small>{{ CONF.none }}</small></template>
-              </span>
-              <AppIcon name="cash" :size="16" />
-            </button>
+            <CustomerCard :c="c" :tone="tone(c)" :type-label="TYPE[c.type]" :conf-label="CONF[c.confidence]" :no-conf="CONF.none" @estimate="open" @changed="load(true)" />
           </li>
         </ul>
 
+        <ModelAccuracy :tuning="data.tuning" />
         <details class="card how">
           <summary>วิธีคำนวณ DRC เฉลี่ย</summary>
           <ol>
-            <li><b>DRC ตอนซื้อของล็อต</b> = (น้ำหนักสุทธิโรงงาน × DRC% โรงงาน) ÷ น้ำหนักที่ซื้อมา — รวมน้ำหนักที่หายระหว่างทางไว้แล้ว ใช้ตรงกับสูตรราคา</li>
+            <li><b>DRC ตอนซื้อของล็อต</b> = (น้ำหนักสุทธิโรงงาน × DRC% โรงงาน) ÷ น้ำหนักที่ซื้อมา = ยางแห้งที่ได้ต่อยางสดที่ซื้อ 1 กก. ใช้ตรงกับสูตรราคา (น้ำที่ระเหย/ไหลออกระหว่างทางไม่กระทบค่านี้ เพราะน้ำหนักสุทธิลดลงแต่ DRC% โรงงานสูงขึ้นชดเชยกัน)</li>
             <li>โรงงานวัดเป็นค่ารวมทั้งล็อต ระบบจึงแยกกลับเป็นรายลูกค้าด้วยการถ่วงตามสัดส่วนน้ำหนักของแต่ละคนในล็อตนั้น และเมื่อมีหลายล็อตที่ลูกค้าปนกันคนละสัดส่วน ค่าของแต่ละคนจะถูกแยกออกจากกันแม่นขึ้นเรื่อย ๆ</li>
             <li><b>ระดับความแห้งที่จดตอนรับซื้อ</b> (แห้งมาก–อมน้ำมาก) ถูกนำมาปรับ: ยางแต่ละใบ = DRC ฐานของลูกค้า + ผลของระดับนั้น ระบบเรียนรู้ผลของแต่ละระดับจากบิลจริง (ตารางด้านล่าง) ใบที่ไม่ได้จดนับเป็น “ปกติ”</li>
-            <li><b>ล็อตใหม่มีน้ำหนักมากกว่า</b> (ครึ่งชีวิต {{ data.options.halfLifeDays }} วัน) เพราะคุณภาพยางเปลี่ยนตามฤดู/ฝน</li>
+            <li><b>ล็อตใหม่มีน้ำหนักมากกว่า</b> (ครึ่งชีวิต {{ data.options.halfLifeDays }} วัน — โมเดลปรับค่านี้เองจากข้อมูลจริง ดูกรอบ “ความแม่นของโมเดล”) เพราะคุณภาพยางเปลี่ยนตามฤดู/ฝน</li>
             <li><b>ข้อมูลน้อยจะถูกดึงเข้าหาค่าเฉลี่ยร้านเอง</b> (เหมือนมียางเฉลี่ย {{ data.options.priorKg }} กก. เป็นหลักฐานตั้งต้น) กันเดาเกินจริงจากล็อตเดียว — ยิ่งมีล็อตมาก ค่ายิ่งเป็นของลูกค้าคนนั้นจริง</li>
             <li>“ระดับความเชื่อถือ” ดูจากน้ำหนักหลักฐานที่เป็นของคนนั้นจริง ๆ · ลูกค้าทั่วไป/สวนที่ไม่กรอกชื่อจะไม่ถูกนับรายคน (แต่ยังนับเป็นส่วนของล็อต)</li>
             <li><b>ความพรุนและจำนวนมีด</b> ก็เข้าโมเดลแบบเดียวกัน (เรียนรู้ผลต่อ DRC จากบิลจริง) และสรุปเป็น “ลักษณะยางที่ลูกค้ามักส่ง” + แนวโน้มพัฒนาขึ้น/แย่ลง จากใบรับซื้อล่าสุดเทียบก่อนหน้า (ต้องจดอย่างน้อย 4 ใบ)</li>
@@ -141,7 +128,8 @@ h1 { font-size: 24px; font-weight: 800; letter-spacing: -.4px; color: var(--slat
 .tile { padding: 10px 12px; border-radius: var(--radius-md); background: #fff; border: 1px solid var(--slate-100); display: flex; flex-direction: column; gap: 2px; }
 .tile small, .tile em { font-style: normal; font-size: 11px; color: var(--slate-500); } .tile b { font-size: 20px; font-weight: 800; color: var(--slate-900); }
 .list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 10px; }
-.row { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 14px; text-align: left; background: #fff; border: 1px solid var(--slate-100); border-left-width: 4px; border-radius: var(--radius-lg, 14px); cursor: pointer; color: var(--slate-500); }
+.list > li:has(.cc--open) { grid-column: 1 / -1; }
+.row-unused { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 14px; text-align: left; background: #fff; border: 1px solid var(--slate-100); border-left-width: 4px; border-radius: var(--radius-lg, 14px); cursor: pointer; color: var(--slate-500); }
 .row:hover { box-shadow: 0 2px 10px rgba(15, 23, 42, .08); }
 .row--bad { border-left-color: #dc2626; } .row--ok { border-left-color: #16a34a; } .row--mid { border-left-color: #d97706; } .row--idle { border-left-color: var(--slate-200); }
 .av { flex: none; width: 38px; height: 38px; border-radius: 9999px; background: var(--blue-50); color: var(--blue-700); display: grid; place-items: center; font-weight: 800; }
