@@ -9,6 +9,7 @@ import { useCartStore } from '@/stores/cart'
 import { useMemberStore } from '@/stores/members'
 import { useSettingsStore } from '@/stores/settings'
 import { useToast } from '@/composables/useToast'
+import { useScale } from '@/composables/useScale'
 import { orderService } from '@/services/orderService'
 import { formatMoney, formatNumber, formatKg, sanitizeDecimal, toNumber, round2 } from '@/utils/format'
 
@@ -19,6 +20,7 @@ import { formatMoney, formatNumber, formatKg, sanitizeDecimal, toNumber, round2 
  *   ③ ตารางน้ำหนัก  : ลำดับ · น้ำหนักภาชนะ · น้ำหนักสินค้า · ราคาต่อ กก. · ยอดรวม · แก้ไข · ลบ
  *        - เริ่มต้น 1 แถว · เพิ่มแถวถัดไปได้เมื่อแถวก่อนหน้ากรอกครบทุกคอลัมน์เท่านั้น: กด Tab (ที่ช่องน้ำหนักของแถวสุดท้าย) หรือปุ่ม +
  *        - น้ำหนักสินค้า = น้ำหนักที่ชั่งได้ (รวมภาชนะ) · ระบบหักน้ำหนักภาชนะให้เอง → ยอดรวม = (น้ำหนักสินค้า − น้ำหนักภาชนะ) × ราคา
+ *   เครื่องชั่ง (ถ้าเปิดใช้): วางของจนน้ำหนักนิ่ง → กรอกช่องน้ำหนักของแถวสุดท้าย (ที่ยังว่าง) ให้เอง แล้ว "กด Tab" ให้ (เพิ่มแถวถัดไป) — ของวางค้างไม่กรอกซ้ำ ต้องยกออกก่อนชั่งครั้งต่อไป
  *   กด "บันทึกลงรายการ" แล้วแถวทั้งหมดจะเข้าแผงรายการด้านขวา · เปิดเกรดเดิมอีกครั้งจะเห็นแถวเดิมและแก้ไข/ลบได้
  */
 const props = defineProps({ modelValue: Boolean, product: Object })
@@ -129,6 +131,25 @@ function onKey(e, r, i) {
     else r.editing = false
   }
 }
+// ---- เครื่องชั่ง: น้ำหนักนิ่ง → กรอกช่องน้ำหนัก + Tab อัตโนมัติ ----
+// ช่องน้ำหนักเป็น "น้ำหนักที่ชั่งได้รวมภาชนะ" อยู่แล้ว (ระบบหักภาชนะให้เอง) → ส่งน้ำหนักดิบจากเครื่องชั่งลงช่องตรง ๆ ไม่หักซ้ำ
+const toGross = (kg) => (Math.round((Number(kg) + Number.EPSILON) * 100) / 100).toFixed(2)
+function onScaleSettled(kg) {
+  if (!props.modelValue || askDiscard.value) return
+  const r = list.value[list.value.length - 1]
+  if (!r || !r.editing || !blank(r)) return // แถวสุดท้ายมีตัวเลขแล้ว (พิมพ์เองอยู่) → ไม่ทับ
+  const act = document.activeElement
+  if (act?.id?.startsWith('gw-') && act.id !== `gw-${r.key}`) return // กำลังแก้แถวอื่นอยู่ → ไม่ยุ่ง
+  r.gross = toGross(kg)
+  error.value = ''
+  if (complete(mode.value, r)) addRow() // = กด Tab ที่ช่องน้ำหนักของแถวสุดท้าย → เพิ่มแถวใหม่แล้วโฟกัสให้
+  else {
+    error.value = `น้ำหนักที่ชั่งได้ ${formatKg(toNumber(r.gross))} ไม่เกินน้ำหนักภาชนะ (${formatKg(tare.value)}) — ตรวจสอบ หรือแก้ตัวเลขในช่อง`
+    focusRow(r.key)
+  }
+}
+const scale = useScale(() => props.modelValue, onScaleSettled)
+
 function toggleEdit(r) {
   if (r.editing) {
     if (!complete(mode.value, r)) { error.value = `น้ำหนักสินค้าต้องมากกว่าน้ำหนักภาชนะ (${formatKg(tare.value)})`; return }
@@ -185,6 +206,12 @@ function onModel(v) {
           </button>
         </div>
         <p class="hint">{{ mode === 'keng' ? `หักน้ำหนักตะกร้าเข่ง ${formatKg(tare)} ต่อแถว` : 'ไม่หักน้ำหนักภาชนะ' }}</p>
+        <p v-if="scale.enabled.value" class="scale" :class="{ 'scale--off': !scale.connected.value, 'scale--ok': scale.live.value?.stable }" role="status" aria-live="polite">
+          <i class="scale__dot" aria-hidden="true" />
+          <template v-if="!scale.connected.value">เครื่องชั่ง: ยังไม่เชื่อมต่อ (กรอกน้ำหนักเองได้)</template>
+          <template v-else-if="!scale.live.value">เครื่องชั่ง: เชื่อมต่อแล้ว · รอน้ำหนัก</template>
+          <template v-else>เครื่องชั่ง: <b>{{ formatKg(scale.live.value.kg) }}</b> · {{ scale.live.value.stable ? 'นิ่งแล้ว' : 'รอให้นิ่ง…' }}</template>
+        </p>
       </div>
 
       <!-- ① เลือกลูกค้าที่นี่ (แผงขวาแสดงเป็นข้อความ) -->
@@ -256,7 +283,7 @@ function onModel(v) {
       </table>
     </div>
 
-    <p class="note">กรอกน้ำหนักสินค้า (ที่ชั่งได้ รวมภาชนะ) แล้วกด <kbd>Tab</kbd> เพื่อเพิ่มแถวถัดไป · ยอดรวม = (น้ำหนักสินค้า − น้ำหนักภาชนะ) × ราคา</p>
+    <p class="note">กรอกน้ำหนักสินค้า (ที่ชั่งได้ รวมภาชนะ) แล้วกด <kbd>Tab</kbd> เพื่อเพิ่มแถวถัดไป · ยอดรวม = (น้ำหนักสินค้า − น้ำหนักภาชนะ) × ราคา<template v-if="scale.enabled.value && scale.connected.value"> · วางของบนเครื่องชั่งจนนิ่ง ระบบกรอกและเพิ่มแถวให้เอง (ยกของออกก่อนชั่งใบถัดไป)</template></p>
 
     <div class="sum" aria-live="polite">
       <span>{{ product?.name }}: <b>{{ sum.n }}</b> แถว</span>
@@ -289,6 +316,12 @@ function onModel(v) {
 .mode__btn.on { background: #fff; color: var(--blue-700); box-shadow: 0 1px 3px rgba(15, 23, 42, .14); }
 .mode__btn i { font-style: normal; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--blue-100); color: var(--blue-700); font-size: 11px; }
 .hint { margin-top: 8px; font-size: 12px; color: var(--slate-500); }
+.scale { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 3px 10px; border-radius: 9999px; font-size: 12px; line-height: 1.5; color: var(--slate-600); background: var(--slate-100, #f1f5f9); border: 1px solid var(--slate-200); font-variant-numeric: tabular-nums; }
+.scale b { font-weight: 800; color: var(--slate-800); }
+.scale__dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; flex: none; }
+.scale--off { color: var(--amber-700); background: var(--amber-50); border-color: #fcd34d; }
+.scale--off .scale__dot { background: #f59e0b; }
+.scale--ok { color: #166534; background: #f0fdf4; border-color: #bbf7d0; }
 
 .who { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--slate-200); border-radius: var(--radius-md); background: var(--slate-50); position: relative; z-index: 5; }
 .who h3 { font-size: 11px; font-weight: 700; letter-spacing: .3px; color: var(--slate-500); }

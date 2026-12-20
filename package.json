@@ -8,7 +8,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:price": "vitest run --config src/lib/rubber-price/vitest.config.ts",
-    "typecheck:price": "tsc -p src/lib/rubber-price/tsconfig.json"
+    "typecheck:price": "tsc -p src/lib/rubber-price/tsconfig.json",
+    "test:arc": "vitest run --config vitest.config.js",
+    "test:scale": "vitest run --config vitest.config.js src/composables"
   },
   "dependencies": {
     "axios": "^1.7.0",
