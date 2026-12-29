@@ -27,6 +27,8 @@ export const financeService = {
   //   -> { unit, page, pageSize, total, totalPages, totals: { cost, revenue, profit },
   //        rows: [{ key (YYYY-MM-DD | YYYY-MM | YYYY), purchase, expenses, cost, cumCost, revenue, profit, cumRevenue, cumProfit }] }
   capital: (unit, page = 1, pageSize = 10) => http.get('/finance/capital', { params: { unit, page, pageSize } }).then((r) => r.data),
+  // GET /finance/garden -> { days: [{ date (วันที่ขาย), amount, kg }], awaiting, unsold }  (เงินส่วนของสวนพลอย)
+  garden: () => http.get('/finance/garden').then((r) => r.data),
   daily: (date) => http.get('/finance/daily', { params: { date } }).then((r) => r.data),
   saveExpenses: (date, payload) => http.put(`/finance/expenses/${date}`, payload).then((r) => r.data),
   report: (params) => http.get('/finance/report', { params }).then((r) => r.data),

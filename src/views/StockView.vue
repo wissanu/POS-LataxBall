@@ -4,10 +4,11 @@
 //   กำลังจัดส่ง  : อยู่ในฉบับร่างเที่ยวขนส่ง (ล็อกไว้ เลือกซ้ำไม่ได้ จนกว่าจะบันทึกเป็นเที่ยวหรือลบฉบับร่าง)
 // วันเดียวกันที่มีทั้งสองสถานะ แยกเป็น 2 รายการ (เช่น 1,000 กก.: กำลังจัดส่ง 800 กก. · รอจัดส่ง 200 กก.) — แต่ละรายการมีป้ายสถานะก่อนกางดูใบ
 // ใบที่มียางก้อนถ้วยกับขี้ฟองปนกัน แยกตามส่วนที่ถูกล็อก (ประเภทใดอยู่ในฉบับร่างก็นับเป็นกำลังจัดส่งเฉพาะประเภทนั้น)
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import BaseButton from '@/components/BaseButton.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useArcStore } from '@/stores/arc'
 import { useToast } from '@/composables/useToast'
 import { stockService } from '@/services/stockService'
 import { transportDraftService } from '@/services/transportService'
@@ -43,6 +44,9 @@ async function load() {
 // สถานะ รอจัดส่ง/กำลังจัดส่ง เปลี่ยนได้จากหน้าการขนส่ง — ดึงใหม่ทุก 10 วินาทีขณะเปิดหน้านี้
 let timer
 const tick = () => { if (document.visibilityState === 'visible' && !busy.value) load() }
+// สลับ arc → โหลดน้ำหนักใหม่ (API เป็นผู้เลือกน้ำหนักจริง/น้ำหนักตามบิล)
+const arcStore = useArcStore()
+watch(() => arcStore.revision, () => load())
 onMounted(() => { load(); timer = setInterval(tick, 10000); document.addEventListener('visibilitychange', tick) })
 onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('visibilitychange', tick) })
 

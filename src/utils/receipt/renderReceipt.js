@@ -70,10 +70,21 @@ function build(order, { copy, printedAt }) {
   items.forEach((it, i) => {
     const container = String(it.description || '').split('·')[0].trim()
     row(`${i + 1}. ${it.name}${container ? ` ${container}` : ''}`, num(it.price), 23, 700, 2)
-    // ใบรับซื้อที่ทำด้วย arc: แสดงเฉพาะ น้ำหนักสุทธิ · ราคา/กก. · จำนวนเงิน (ตัวเลขคูณกันลงตัว) — ข้อมูลจริงอยู่ในระบบ
-    if (it.bill) sub(`สุทธิ ${num(it.bill.weight)} กก. × ${num(it.bill.pricePerKg)} บาท/กก.`)
+    // ใบรับซื้อที่ทำด้วย arc: ชั่ง · หักภาชนะ · หักน้ำหนัก · สุทธิ × ราคา
+    if (it.bill) {
+      if (it.grossWeight != null && it.tare != null) {
+        sub(`ชั่งรวม ${num(it.grossWeight)} กก.`)
+        if (it.tare > 0) sub(`หักภาชนะ ${num(it.tare)} กก.`)
+      }
+      if (it.bill.deduct > 0) sub(`หักน้ำหนัก ${num(it.bill.deduct)} กก.`)
+      sub(`สุทธิ ${num(it.bill.weight)} กก. × ${num(it.bill.pricePerKg)} บาท/กก.`)
+    }
     else {
-      if (it.grossWeight != null && it.tare != null) sub(`ชั่งรวม ${num(it.grossWeight)}  หักภาชนะ ${num(it.tare)} กก.`)
+      if (it.waterKg > 0 && it.grossWeight != null) {
+        sub(`ชั่งรวม ${num(it.grossWeight)} กก.`)
+        sub(`หักน้ำ ${num(it.waterPct)}% = ${num(it.waterKg)} กก.`)
+        if (it.tare > 0) sub(`หักภาชนะ ${num(it.tare)} กก.`)
+      } else if (it.grossWeight != null && it.tare != null) sub(`ชั่งรวม ${num(it.grossWeight)}  หักภาชนะ ${num(it.tare)} กก.`)
       sub(`สุทธิ ${num(it.netWeight)} กก. × ${num(it.pricePerKg)} บาท/กก.`)
     }
     space(5)

@@ -1,10 +1,10 @@
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { orderService } from '@/services/orderService'
 import { useMemberStore } from './members'
 import { useSettingsStore } from './settings'
 import { toNumber, round2 } from '@/utils/format'
-import { calcLot } from '@/utils/arc-calc'
+import { calcLot, soakPctOf } from '@/utils/arc-calc'
 import { useArcStore } from './arc'
 
 let lineSeq = 0
@@ -29,7 +29,7 @@ export const useCartStore = defineStore('cart', () => {
   const lines = ref([]) // { uid, productId, name, productType, pricePerKg, containerId, containerLabel, gross }
   const customerType = ref('general') // 'member' | 'general' | 'garden' (สวน: จ่ายลูกจ้างตาม sharePct% ของผลผลิต)
   const holdStatus = ref('SAME_DAY') // สถานะยาง: SAME_DAY = ขายต่อวัน · OVERNIGHT = ค้างคืน (เปลี่ยนภายหลังได้ที่เมนู "ยางรอขาย")
-  const dryness = ref(null) // ระดับความแห้ง/ความหมาดของยางใบนี้ (ไม่บังคับ): 1 แห้งมาก · 2 แห้ง · 3 ปกติ · 4 อมน้ำ · 5 อมน้ำมาก — ใช้คำนวณ DRC% รายลูกค้าเท่านั้น
+  const dryness = ref(null) // ระดับความแห้ง/ความหมาดของยางใบนี้ (ไม่บังคับ): 1 แห้งมาก · 2 แห้ง · 3 ปกติ · 4 อมน้ำ · 5 อมน้ำมาก · 6 อมน้ำขั้นสุด (ยางแต่ง) — ใช้คำนวณ DRC% รายลูกค้า · ระดับ 6 เมื่อ arc เปิด = หักอย่างน้อย soakPct% ของน้ำหนัก
   const porosity = ref(null) // ความพรุน (ไม่บังคับ): 1 น้อยมาก · 2 น้อย · 3 ปานกลาง · 4 มาก · 5 มากที่สุด
   const knifeCount = ref(null) // จำนวนมีดที่กรีดต่อก้อน/ต่อต้น ที่ยางใบนี้มาจาก (ไม่บังคับ 1-20)
   const sharePct = ref('50') // ส่วนแบ่งลูกจ้างสวน (% ของผลผลิต) — ค่าเริ่มต้น 50 ปรับได้ต่อใบ
@@ -53,11 +53,20 @@ export const useCartStore = defineStore('cart', () => {
   )
 
   // ---- arc (เฉพาะผู้ใช้ที่ได้สิทธิ์และเปิดอยู่): หักน้ำหนักรายตะกร้า → ยอดบรรทัด = น้ำหนักจ่าย x ราคาแจ้ง ----
+  const submitting = ref(false) // กำลังส่งบิลไปเซิร์ฟเวอร์ (คีย์ลัดเปิด/ปิด arc จะไม่ทำงานระหว่างนี้)
   const arcOn = ref(false) // ใบนี้ใช้ arc หรือไม่ (ตั้งโดย ArcPanel)
   const arcMult = ref(1) // ตัวคูณปัจจัย (อมน้ำ/พรุน/มีด/ค้างคืน/DRC% ลูกค้า) จากการประมาณการล่าสุด
   const arcTarget = ref('') // ราคาจริงที่ตั้งใจรับซื้อ
   const arcBaskets = ref('') // จำนวนตะกร้าที่วางแผน
   const arcOvernight = ref(false)
+  const arcAssumedKg = ref('') // น้ำหนักต่อตะกร้าที่คาดไว้
+  // ---- บิลที่ชะลอไว้ (ดู stores/holds) ----
+  const holdId = ref(null) // บิลชะลอที่กำลังเปิดทำต่ออยู่
+  const holdArc = ref(null) // โหมด arc ที่ล็อกไว้กับบิลนั้น (null = ไม่ได้เปิดบิลชะลอ)
+  const restoreSeq = ref(0) // เพิ่มทุกครั้งที่เรียกบิลชะลอกลับมา (ช่องที่เติมอัตโนมัติจะได้ไม่เขียนทับค่าที่จำไว้)
+  const hasContent = computed(() => lines.value.length > 0 || photos.value.length > 0)
+  const detach = () => { holdId.value = null; holdArc.value = null }
+  watch(() => lines.value.length + photos.value.length, (n) => { if (!n) detach() }) // ลบจนว่าง = ไม่ใช่บิลชะลอใบนั้นแล้ว (ตัวที่ชะลอไว้ยังอยู่)
   // แถวของเกรดที่กำลังกรอกในหน้าต่างกรอกน้ำหนัก (เฉพาะแถวที่กด Tab/Enter ผ่านแล้ว) — ส่งให้จอลูกค้าดูทีละแถวก่อนกด "บันทึกลงรายการ"
   const liveGroup = ref(null) // { productId, price, productType, rows: [{ gross, tare }] } | null
   const arcRate = ref(0) // อัตราหักเฉลี่ยต่อตะกร้า (จากการประมาณการล่าสุด) — ใช้คิดต้นทุนจริงต่อ กก. ของแต่ละเกรด
@@ -70,7 +79,7 @@ export const useCartStore = defineStore('cart', () => {
   const isCup = (l) => (l.productType ?? 'CUP_LUMP') !== 'FOAM'
   const arcCupLines = computed(() => lines.value.filter(isCup))
   const arcLot = computed(() => (arcOn.value && arcStore.active && arcCupLines.value.length
-    ? calcLot(arcCupLines.value.map((l) => ({ gross: toNumber(l.gross), tare: Math.min(tareOf(l), toNumber(l.gross)) })), arcMult.value, arcStore.config)
+    ? calcLot(arcCupLines.value.map((l) => ({ gross: toNumber(l.gross), tare: Math.min(tareOf(l), toNumber(l.gross)) })), arcMult.value, arcStore.config, soakPctOf(dryness.value, arcStore.config))
     : null))
   const arcRowOf = (l) => { const k = arcCupLines.value.indexOf(l); return arcLot.value && k >= 0 ? arcLot.value.rows[k] ?? null : null }
   /** ต้นทุนจริงต่อ กก. ยางจริง ของเกรดที่ราคาแจ้ง p (arc เปิด = p x (1 − อัตราหัก) · ปิด = p) — การ์ดเกรด/กำไร/ตัวกรองใช้ค่านี้ */
@@ -151,9 +160,10 @@ export const useCartStore = defineStore('cart', () => {
     lines.value = []
     additions.value = []
     photos.value = []
+    detach()
   }
   function reset() {
-    arcMult.value = 1; arcRate.value = 0; arcEst.value = null; arcTarget.value = ''; arcBaskets.value = ''; arcOvernight.value = false
+    arcMult.value = 1; arcRate.value = 0; arcEst.value = null; arcTarget.value = ''; arcBaskets.value = ''; arcOvernight.value = false; arcAssumedKg.value = ''
     clear()
     customerType.value = 'general'
     sharePct.value = '50'
@@ -167,10 +177,62 @@ export const useCartStore = defineStore('cart', () => {
     customerName.value = ''
   }
 
+  /** ข้อมูลทั้งหมดที่กรอกค้างไว้ → เก็บเป็นบิลชะลอ · extra = { billDate, gradeOf(productId) } */
+  function snapshot({ billDate = '', gradeOf = () => null } = {}) {
+    const usesArc = holdArc.value ?? !!(arcOn.value && arcStore.active) // บิลที่เรียกกลับมาใช้โหมดที่ล็อกไว้เสมอ
+    const memberNo = member.value?.no ?? null
+    return {
+      v: 1,
+      summary: {
+        name: (customerType.value === 'member' ? member.value?.name : cleanName.value) || '',
+        type: customerType.value, net: totalNet.value, rows: lines.value.length, photos: photos.value.length, arc: usesArc,
+      },
+      billDate,
+      customerType: customerType.value, memberId: memberId.value, memberNo, customerName: customerName.value, sharePct: sharePct.value,
+      holdStatus: holdStatus.value, dryness: dryness.value, porosity: porosity.value, knifeCount: knifeCount.value, comment: comment.value,
+      lines: lines.value.map((l) => ({ ...l, grade: gradeOf(l.productId) })),
+      additions: additions.value.map((a) => ({ scope: a.scope, mode: a.mode, value: a.value })),
+      photos: photos.value.map((p) => ({ image: p.image, thumb: p.thumb })),
+      ...(usesArc ? { arc: { target: arcTarget.value, baskets: arcBaskets.value, overnight: arcOvernight.value, assumedKg: arcAssumedKg.value, mult: arcMult.value } } : {}),
+    }
+  }
+  /** เรียกบิลชะลอกลับมาแทนที่ของบนแผง · items = บรรทัดที่จับคู่กับราคาของวันนั้นแล้ว */
+  function restore(data, items, id, usesArc) {
+    reset()
+    holdId.value = id
+    holdArc.value = !!usesArc
+    customerType.value = data.customerType ?? 'general'
+    memberId.value = data.memberId ?? null
+    customerName.value = data.customerName ?? ''
+    sharePct.value = data.sharePct ?? '50'
+    holdStatus.value = data.holdStatus ?? 'SAME_DAY'
+    dryness.value = data.dryness ?? null
+    porosity.value = data.porosity ?? null
+    knifeCount.value = data.knifeCount ?? null
+    comment.value = data.comment ?? ''
+    const uids = new Map()
+    lines.value = items.map(({ grade: _g, uid, ...l }) => { uids.set(uid, ++lineSeq); return { ...l, uid: lineSeq } })
+    additions.value = (data.additions ?? [])
+      .filter((a) => a.scope === 'all' || uids.has(a.scope))
+      .map((a) => ({ id: ++additionSeq, scope: a.scope === 'all' ? 'all' : uids.get(a.scope), mode: a.mode, value: a.value }))
+    photos.value = (data.photos ?? []).map((p, i) => ({ id: -(i + 1), image: p.image, thumb: p.thumb }))
+    if (usesArc && data.arc) {
+      arcTarget.value = data.arc.target ?? ''
+      arcBaskets.value = data.arc.baskets ?? ''
+      arcOvernight.value = !!data.arc.overnight
+      arcAssumedKg.value = data.arc.assumedKg ?? ''
+      arcMult.value = data.arc.mult ?? 1
+    }
+    restoreSeq.value++
+  }
+
   /** status: 'pending' (Bill & Print) | 'draft' · billDate = 'YYYY-MM-DD' ทำบิลย้อนหลัง (ไม่ส่ง = วันนี้) */
   async function submit(status = 'pending', billDate) {
+    submitting.value = true
+    try {
     const order = await orderService.create({
       status,
+      ...(holdId.value ? { holdId: holdId.value } : {}), // server ลบบิลชะลอในทรานแซกชันเดียวกับการออกบิล
       ...(billDate ? { billDate } : {}),
       customer: customer.value,
       holdStatus: holdStatus.value,
@@ -192,12 +254,16 @@ export const useCartStore = defineStore('cart', () => {
     })
     reset()
     return order
+    } finally {
+      submitting.value = false
+    }
   }
 
   return {
     holdStatus, dryness, porosity, knifeCount, sharePct, sharePctValid, grossTotal, shareDeduction,
     comment, photos, lines, customerType, memberId, customerName, cleanName, member, customer, additions, additionRows,
-    liveGroup, arcOn, arcMult, arcRate, arcEst, arcTarget, arcBaskets, arcOvernight, arcLot, arcRowOf, arcEffOf, arcPayable, arcDeduct,
+    holdId, holdArc, restoreSeq, hasContent, arcAssumedKg, snapshot, restore, detach,
+    liveGroup, submitting, arcOn, arcMult, arcRate, arcEst, arcTarget, arcBaskets, arcOvernight, arcLot, arcRowOf, arcEffOf, arcPayable, arcDeduct,
     tareOf, netOf, amountOf, totalNet, subtotal, lineAdditionOf, additionAmount, total, linesOf,
     addAddition, updateAddition, removeAddition,
     setGroup, setGross, removeLine, clear, reset, submit,

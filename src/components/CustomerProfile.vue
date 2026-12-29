@@ -39,7 +39,8 @@ const verdict = computed(() => {
   <div class="cp" :class="{ compact }">
     <template v-if="has">
       <span v-for="c in chips" :key="c.k" class="chip" :class="c.tone">{{ c.text }}</span>
-      <span v-for="t in trends" :key="t.text" class="chip trend" :class="t.tone">{{ t.text }}</span>
+      <!-- ย่อ (compact): แสดงแค่ลักษณะหลัก + แนวโน้มรวม ให้การ์ดสูงใกล้กัน · รายละเอียดแนวโน้มดูตอนขยาย -->
+      <span v-for="t in compact ? [] : trends" :key="t.text" class="chip trend" :class="t.tone">{{ t.text }}</span>
       <span v-if="verdict" class="chip verdict" :class="verdict.tone">แนวโน้มรวม: {{ verdict.text }}</span>
       <span v-if="!compact" class="note">จากที่จดไว้ {{ p.ratedOrders }}/{{ p.orders }} ใบ — จดที่หน้ารับออเดอร์ใหม่ ทุกใบ ค่ายิ่งแม่น</span>
     </template>

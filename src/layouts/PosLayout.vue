@@ -1,16 +1,27 @@
 <script setup>
 import BrandLogo from '@/components/BrandLogo.vue'
 import { APP_TITLE } from '@/config/brand'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import AppBackground from '@/components/AppBackground.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import TopSearch from '@/components/TopSearch.vue'
+import MissingTargetPriceModal from '@/components/MissingTargetPriceModal.vue'
+import { useTargetPriceStore } from '@/stores/targetPrice'
+import { useArcShortcut } from '@/composables/useArcShortcut'
 import { useAuthStore } from '@/stores/auth'
+import { useArcStore } from '@/stores/arc'
+import { homeRouteFor } from '@/router/guards'
 import { firstLetter } from '@/utils/format'
 
 const auth = useAuthStore()
 const router = useRouter()
+const route = useRoute()
+const arcStore = useArcStore()
+// ปิด arc ขณะอยู่หน้า บิล → ออกจากหน้านั้นทันที
+watch(() => arcStore.active, (on) => { if (!on && route.meta.arcOnly) router.replace(homeRouteFor(auth)) })
+const targetPrice = useTargetPriceStore()
+useArcShortcut() // เปิด/ปิด arc ด้วยคีย์ลัด ใช้ได้ทุกหน้า (เฉพาะผู้ใช้ที่ได้สิทธิ์)
 
 
 // ---- sidebar: 1) รายงานภาพรวม · 3) New Order · 4) Order List · 2) จัดแต่งระบบ, with divider lines (5) between the groups ----
@@ -24,12 +35,12 @@ const menu = [
   { to: 'orders', label: 'รายการออเดอร์', icon: 'clipboard', perm: ['purchase.read'] },
   { to: 'stock', label: 'ยางรอขาย', icon: 'box', perm: ['transport.read'] },
   { to: 'transport', label: 'การขนส่ง', icon: 'truck', perm: ['transport.read'] },
-  { to: 'bills', label: 'บิล', icon: 'receipt', perm: ['transport.read'] },
+  { to: 'bills', label: 'บิล', icon: 'receipt', perm: ['transport.read'], arcOnly: true }, // เห็นเฉพาะเจ้าของ arc ตอนเปิด arc
   { divider: true },
   { to: 'system', label: 'จัดแต่งระบบ', icon: 'gear', perm: ['user.manage', 'role.manage'] },
 ]
 const items = computed(() => {
-  const shown = menu.filter((m) => m.divider || auth.canAny(...m.perm))
+  const shown = menu.filter((m) => m.divider || (auth.canAny(...m.perm) && (!m.arcOnly || arcStore.active)))
   // never start/end with a divider or show two in a row
   return shown.filter((m, i) => !m.divider || (i > 0 && i < shown.length - 1 && !shown[i - 1].divider))
 })
@@ -49,13 +60,18 @@ function onKeydown(e) {
     avatarBtn.value?.focus()
   }
 }
+// เตือนวันธรรมดาที่ยังไม่ได้จดราคารับซื้อที่ควรซื้อ: ตอนเปิดโปรแกรม และตอนกลับมาที่หน้าต่างหลังข้ามวัน (ข้ามถ้าเช็กวันนี้แล้ว)
+const onVisible = () => { if (document.visibilityState === 'visible') targetPrice.checkOnOpen() }
 onMounted(() => {
   document.addEventListener('pointerdown', onPointerDown)
   document.addEventListener('keydown', onKeydown)
+  document.addEventListener('visibilitychange', onVisible)
+  targetPrice.checkOnOpen()
 })
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onPointerDown)
   document.removeEventListener('keydown', onKeydown)
+  document.removeEventListener('visibilitychange', onVisible)
 })
 
 async function exit() {
@@ -111,6 +127,7 @@ async function exit() {
 
       <router-view />
     </div>
+    <MissingTargetPriceModal />
   </div>
 </template>
 

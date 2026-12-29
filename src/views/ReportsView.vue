@@ -3,12 +3,15 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import SalesChart from '@/components/SalesChart.vue'
 import PriceChart from '@/components/PriceChart.vue'
+import TargetPriceReport from '@/components/TargetPriceReport.vue'
 import LossTrendChart from '@/components/LossTrendChart.vue'
 import ProfitChart from '@/components/ProfitChart.vue'
 import ChartLabel from '@/components/ChartLabel.vue'
 import BarList from '@/components/BarList.vue'
 import CapitalProfitTable from '@/components/CapitalProfitTable.vue'
+import GardenIncomeChart from '@/components/GardenIncomeChart.vue'
 import { reportService } from '@/services/reportService'
+import { useArcStore } from '@/stores/arc'
 import { transportService } from '@/services/transportService'
 import { financeService } from '@/services/financeService'
 import { calcProfit } from '@/utils/finance'
@@ -70,6 +73,9 @@ async function load() {
 }
 
 watch([() => range.from, () => range.to, groupBy, customer], load)
+// เปิด/ปิด arc → โหลดรายงานใหม่ (น้ำหนัก/ราคาเฉลี่ยในรายงานขึ้นกับสถานะ arc)
+const arcStore = useArcStore()
+watch(() => arcStore.revision, load)
 onMounted(() => applyPreset('month')) // changing the range triggers the first load
 
 // ================= ราคารับซื้อรายวัน (ความผันผวนของราคาที่ตั้งหน้าร้าน) =================
@@ -115,6 +121,10 @@ watch([() => priceRange.from, () => priceRange.to, priceGrade], loadPrices)
 onMounted(() => applyPricePreset('month'))
 
 const priceStats = computed(() => priceData.value?.stats)
+// ราคาตามบิลโรงงาน (หน้า บิล) — API ส่งมาเฉพาะผู้มีสิทธิ์การขนส่ง
+const showFactory = ref(true)
+const factoryStats = computed(() => priceData.value?.factory?.stats ?? null)
+const factoryDays = computed(() => (showFactory.value ? priceData.value?.factory?.days ?? [] : []))
 const gradeName = (code) => priceData.value?.grades.find((g) => g.code === code)?.name ?? `เกรด ${code}`
 const fmtDay = new Intl.DateTimeFormat('th-TH', { day: 'numeric', month: 'short' })
 const priceTiles = computed(() => {
@@ -248,8 +258,9 @@ const xName = (g) => (g === 'month' ? 'เดือน' : g === 'week' ? 'สั
 // ทางลัดไปยังแต่ละกราฟ
 const NAV = computed(() => [
   { id: 'c-buy', label: 'ยอดรับซื้อ' },
-  ...(canTransport.value ? [{ id: 'c-profit', label: 'รายรับ-รายจ่าย-กำไร' }, { id: 'c-capital', label: 'ยอดต้นทุน/กำไร ร้าน' }] : []),
+  ...(canTransport.value ? [{ id: 'c-profit', label: 'รายรับ-รายจ่าย-กำไร' }, { id: 'c-capital', label: 'ยอดต้นทุน/กำไร ร้าน' }, { id: 'c-garden', label: 'เงินสวนพลอย' }] : []),
   { id: 'c-price', label: 'ราคารับซื้อ' },
+  { id: 'c-target', label: 'ราคาที่ควรซื้อ' },
   ...(canTransport.value ? [{ id: 'c-loss', label: 'น้ำหายระหว่างขนส่ง' }] : []),
   { id: 'c-cust', label: 'รายลูกค้า' },
   { id: 'c-prod', label: 'ตามสินค้า' },
@@ -382,6 +393,11 @@ function pick(key) { customer.value = customer.value === key ? null : key }
       <CapitalProfitTable />
     </div>
 
+    <!-- เงินของสวนพลอย (แยกจากลานรับซื้อ) จากยางที่ขายแล้ว -->
+    <div v-if="canTransport" id="c-garden" class="panel">
+      <GardenIncomeChart />
+    </div>
+
     <!-- ความผันผวนของราคารับซื้อรายวัน -->
     <div id="c-price" class="panel">
       <div class="panel__head">
@@ -417,12 +433,39 @@ function pick(key) { customer.value = customer.value === key ? null : key }
         </div>
       </div>
 
-      <p v-if="priceData && !priceStats" class="state">ไม่มีข้อมูลราคาในช่วงที่เลือก</p>
-      <PriceChart v-else-if="priceData" :series="priceData.series" :grade="priceData.grade" :stats="priceStats" :class="{ busy: priceLoading }" />
+      <div v-if="factoryStats" class="ptiles" :class="{ busy: priceLoading }">
+        <div class="ptile ptile--factory">
+          <span class="tile__label">โรงงานจ่ายจริง (ถัวน้ำหนัก)</span>
+          <b>{{ formatMoney(factoryStats.perKg) }} <small>/ กก.</small></b>
+          <span class="ptile__sub">{{ factoryStats.bills }} บิล · {{ factoryStats.days }} วันขาย · {{ formatKg(factoryStats.netKg) }}</span>
+        </div>
+        <div class="ptile ptile--factory">
+          <span class="tile__label">ช่วงราคาโรงงาน</span>
+          <b>{{ formatNumber(factoryStats.min) }} – {{ formatNumber(factoryStats.max) }} <small>/ กก.</small></b>
+          <span class="ptile__sub">บิลต่ำสุด – สูงสุดในช่วงที่เลือก</span>
+        </div>
+        <div v-if="factoryStats.dry != null" class="ptile ptile--factory">
+          <span class="tile__label">ราคายางแห้ง 100% (เฉลี่ย)</span>
+          <b>{{ formatMoney(factoryStats.dry) }} <small>/ กก.</small></b>
+          <span class="ptile__sub">ยอดเงิน ÷ (น้ำหนักโรงงาน × DRC%) · ไม่ได้วาดในกราฟ (คนละฐาน)</span>
+        </div>
+      </div>
+
+      <p v-if="priceData && !priceStats && !priceData.factory?.stats" class="state">ไม่มีข้อมูลราคาในช่วงที่เลือก</p>
+      <PriceChart v-else-if="priceData" :series="priceData.series" :grade="priceData.grade" :stats="priceStats" :factory="factoryDays" :class="{ busy: priceLoading }" />
       <p v-else-if="priceLoading" class="state">กำลังโหลด…</p>
+      <p v-if="factoryStats" class="pnote">
+        <label class="fchk"><input v-model="showFactory" type="checkbox" /> <i class="lg lg--factory" /> โรงงานจ่ายจริงตามบิล (บาท/กก. ที่โรงงานชั่ง · ตามวันที่ขาย)</label>
+        — หน่วยน้ำหนักเป็นของโรงงาน จึงยังไม่หักน้ำหนักที่หายระหว่างทาง ส่วนต่างจากราคารับซื้อไม่ใช่กำไร
+      </p>
       <ul v-if="priceStats && priceGrade === 'all'" class="legend" aria-hidden="true">
         <li><i class="lg lg--max" /> สูงสุดของวัน</li><li><i class="lg lg--avg" /> เฉลี่ยของวัน</li><li><i class="lg lg--min" /> ต่ำสุดของวัน</li><li class="legend__gap">เส้นขาด = วันที่ไม่ได้ตั้งราคา</li>
       </ul>
+    </div>
+
+    <!-- ราคารับซื้อจริงที่ควรซื้อ (จดที่หน้า ประเมินราคา) เทียบกับราคาที่ซื้อจริง — ใช้ช่วงวันที่เดียวกับรายงานด้านบน -->
+    <div id="c-target" class="panel">
+      <TargetPriceReport :from="range.from" :to="range.to" />
     </div>
 
     <!-- แนวโน้มน้ำหนักที่สูญเสียระหว่างขนส่งไปโรงงาน (เฉพาะผู้จัดการ/ผู้ดูแลระบบ) -->
@@ -549,6 +592,9 @@ h2 { font-size: 15px; font-weight: 700; color: var(--slate-900); }
 .legend { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 10px 0 0; padding: 0; font-size: 11px; color: var(--slate-500); }
 .legend li { display: inline-flex; align-items: center; gap: 6px; }
 .lg { width: 14px; height: 3px; border-radius: 2px; }
+.ptile--factory { border-color: #9333ea; }
+.lg--factory { display: inline-block; background: #9333ea; height: 4px; vertical-align: middle; }
+.fchk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; }
 .lg--max { background: #16a34a; } .lg--avg { background: #2563eb; height: 4px; } .lg--min { background: #d97706; }
 @media (max-width: 700px) { .rep { padding: 16px; } h1 { font-size: 21px; } }
 @media (prefers-reduced-motion: reduce) { .tiles { transition: none; } }

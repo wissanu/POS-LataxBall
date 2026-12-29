@@ -1,6 +1,7 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import ArcSettings from '@/components/ArcSettings.vue'
+import SoundSettings from '@/components/SoundSettings.vue'
 import { useArcStore } from '@/stores/arc'
 import AppIcon from '@/components/AppIcon.vue'
 import BaseButton from '@/components/BaseButton.vue'
@@ -17,19 +18,12 @@ import { firstLetter, formatDateTime } from '@/utils/format'
 const auth = useAuthStore()
 const toast = useToast()
 
-// ---- คีย์ลัดเฉพาะหน้านี้ (ผูกตอนเข้าหน้า ถอดตอนออก) · ผู้ใช้อื่นกดแล้วไม่เกิดอะไรขึ้น ----
+// arc เปิด/ปิดด้วยคีย์ลัดที่ PosLayout (ใช้ได้ทุกหน้า) — หน้านี้แค่ซ่อน/แสดงแท็บ arc ตามสถานะ
 const arcStore = useArcStore()
-async function onKey(e) {
-  if (!(e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && String(e.key).toLowerCase() === 'k')) return
-  if (!arcStore.owner) return
-  e.preventDefault()
-  try { await arcStore.toggle(); toast.success('บันทึกแล้ว') } catch { toast.error('บันทึกไม่สำเร็จ') }
-}
-onMounted(() => { window.addEventListener('keydown', onKey); arcStore.ensure() })
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+onMounted(() => { arcStore.ensure() })
 watch(() => arcStore.active, (a) => { if (!a && tab.value === 'arc') tab.value = 'users' })
 
-const tab = ref('users') // users | access | arc (arc เห็นเฉพาะผู้ใช้ที่ได้สิทธิ์เมื่อเปิดอยู่)
+const tab = ref('users') // users | access | sound | arc (arc เห็นเฉพาะผู้ใช้ที่ได้สิทธิ์เมื่อเปิดอยู่)
 const users = ref([])
 const roles = ref([])
 const catalog = ref([])
@@ -179,10 +173,14 @@ async function saveAccess() {
     <div class="tabs" role="tablist" aria-label="หมวดการตั้งค่า">
       <button type="button" role="tab" :aria-selected="tab === 'users'" :class="{ on: tab === 'users' }" @click="tab = 'users'">ผู้ใช้งาน</button>
       <button type="button" role="tab" :aria-selected="tab === 'access'" :class="{ on: tab === 'access' }" @click="tab = 'access'">สิทธิ์การเข้าถึง</button>
+      <button type="button" role="tab" :aria-selected="tab === 'sound'" :class="{ on: tab === 'sound' }" @click="tab = 'sound'">เสียง</button>
       <button v-if="arcStore.active" type="button" role="tab" :aria-selected="tab === 'arc'" :class="{ on: tab === 'arc' }" @click="tab = 'arc'">arc</button>
     </div>
 
-    <p v-if="loading" class="state">กำลังโหลด…</p>
+    <!-- ===== sound (ตั้งค่าเฉพาะเครื่องนี้ ไม่ต้องรอโหลดผู้ใช้) ===== -->
+    <SoundSettings v-if="tab === 'sound'" />
+
+    <p v-else-if="loading" class="state">กำลังโหลด…</p>
     <p v-else-if="error" class="state state--error" role="alert">{{ error }} <button type="button" @click="loadAll">ลองใหม่</button></p>
 
     <!-- ===== users ===== -->

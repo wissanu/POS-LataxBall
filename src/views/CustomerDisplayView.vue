@@ -18,6 +18,7 @@ onMounted(() => {
 onBeforeUnmount(() => { off?.(); clearInterval(tick); document.documentElement.classList.remove('cd-html') })
 
 const rows = computed(() => snap.value.rows ?? [])
+const hasDeduct = computed(() => rows.value.some((r) => r.deduct > 0))
 const idle = computed(() => !rows.value.length)
 // เลื่อนไปแถวล่าสุดเมื่อมีแถวใหม่
 watch(() => rows.value.length, async () => { await nextTick(); body.value?.scrollTo({ top: body.value.scrollHeight, behavior: 'smooth' }) })
@@ -52,7 +53,7 @@ document.addEventListener('fullscreenchange', () => { isFull.value = !!document.
           <tbody>
             <tr v-for="r in rows" :key="r.n">
               <td class="c">{{ r.n }}</td>
-              <td>{{ n(r.gross) }}</td>
+              <td>{{ n(hasDeduct ? r.gross - (r.deduct || 0) : r.gross) }}</td>
               <td>{{ n(r.tare) }}</td><td class="strong">{{ n(r.net) }}</td><td>{{ n(r.price) }}</td><td class="strong">{{ n(r.amount) }}</td>
             </tr>
           </tbody>

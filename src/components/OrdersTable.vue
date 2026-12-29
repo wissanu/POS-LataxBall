@@ -1,8 +1,9 @@
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { reactive, ref } from 'vue'
 import AppIcon from './AppIcon.vue'
 import { formatDateTime, formatMoney, formatNumber, initials } from '@/utils/format'
 import { SALE_STATES } from '@/stores/orders'
+import { useArcStore } from '@/stores/arc'
 
 /**
  * ตารางรายการรับซื้อ — 1 ใบ = 1 แถว สูงเท่ากันทุกแถว (แก้ปัญหาการ์ดสูงไม่เท่ากัน)
@@ -15,16 +16,25 @@ const props = defineProps({
 })
 defineEmits(['accept', 'reject', 'cancel', 'reprint'])
 
-// มุมมองรายละเอียด (เฉพาะผู้ใช้ arc ที่มีใบ arc): จริง (ค่าเริ่มต้น เหมือนเดิม) · บิลลูกค้า · เทียบกัน
+// กติกาการแสดงผล (ใบที่ทำด้วย arc):
+//   arc ปิดอยู่ / ไม่ใช่เจ้าของ arc → เห็นเฉพาะ "บิลลูกค้า" (น้ำหนักสุทธิที่จ่าย × ราคาแจ้ง) ไม่มีแท็บ/ข้อมูลจริงของ arc
+//   arc เปิดอยู่ (เจ้าของ)            → เห็นครบ: ข้อมูลจริง (ค่าเริ่มต้น เน้นเป็นหลัก) · บิลลูกค้า · เทียบกัน
+// ใบที่ไม่ได้ทำด้วย arc แสดงตามปกติเสมอ
 const view = ref('real')
-const hasArc = computed(() => props.orders.some((o) => o.arc))
+const arcStore = useArcStore()
+arcStore.ensure()
+const arcOn = (o) => arcStore.active && !!o.arc
+const hasBill = (o) => o.items.some((it) => it.bill)
+const billOnly = (o) => !arcOn(o) && hasBill(o)
+const viewOf = (o) => (arcOn(o) ? view.value : billOnly(o) ? 'bill' : 'real')
 const open = reactive(new Set())
 const toggle = (id) => (open.has(id) ? open.delete(id) : open.add(id))
 
 const tones = ['#fecdd3', '#c7d2fe', '#fde68a', '#bbf7d0', '#bae6fd', '#e9d5ff']
 const toneOf = (id) => tones[[...String(id)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % tones.length]
 
-const totalNet = (o) => o.items.reduce((s, it) => s + (Number(it.netWeight) || 0), 0)
+// arc ปิด: น้ำหนักรวมของใบ arc = น้ำหนักตามบิลลูกค้า · เปิด/ใบปกติ = น้ำหนักจริง
+const totalNet = (o) => o.items.reduce((s, it) => s + (Number(billOnly(o) && it.bill ? it.bill.weight : it.netWeight) || 0), 0)
 const grades = (o) => [...new Set(o.items.map((it) => it.name.replace(/^เกรด\s*/, '')))]
 const container = (it) => String(it.description || '').split('·')[0].trim()
 // ชื่อที่แสดง: ลูกค้าทั่วไป/สวนที่กรอกชื่อไว้ = ชื่อที่กรอก (ไม่ใช่คำว่า "ลูกค้าทั่วไป") — ไม่กรอก = ชื่อกลุ่ม
@@ -98,19 +108,19 @@ const statusText = { pending: 'PENDING', complete: 'COMPLETE', rejected: 'REJECT
 
         <tr v-if="open.has(o.id)" class="detail">
           <td colspan="9">
-            <div v-if="o.arc" class="arcv" role="tablist" aria-label="มุมมอง">
-              <button v-for="v in [['real', 'จริง'], ['bill', 'บิลลูกค้า'], ['cmp', 'เทียบกัน']]" :key="v[0]" type="button" :class="{ on: view === v[0] }" @click.stop="view = v[0]">{{ v[1] }}</button>
-              <small>arc · จ่าย {{ formatNumber(o.arc.payable) }} กก. @{{ formatNumber(o.arc.posted) }} · ราคาจริง {{ formatNumber(o.arc.eff) }}/กก. · หัก {{ formatNumber(o.arc.deduct) }} กก.</small>
+            <div v-if="arcOn(o)" class="arcv" role="tablist" aria-label="มุมมอง">
+              <button v-for="v in [['real', 'ข้อมูลจริง'], ['bill', 'บิลลูกค้า'], ['cmp', 'เทียบกัน']]" :key="v[0]" type="button" :class="{ on: view === v[0], dim: v[0] !== 'real' }" @click.stop="view = v[0]">{{ v[1] }}</button>
+              <small>arc · <b>ราคาจริง {{ formatNumber(o.arc.eff) }}/กก.</b> · จ่าย {{ formatNumber(o.arc.payable) }} กก. @{{ formatNumber(o.arc.posted) }} · หัก {{ formatNumber(o.arc.deduct) }} กก.</small>
             </div>
-            <table v-if="o.arc && view === 'bill'" class="sub">
+            <table v-if="viewOf(o) === 'bill'" class="sub">
               <thead><tr><th>#</th><th>เกรด</th><th class="r">น้ำหนักสุทธิ (กก.)</th><th class="r">ราคา/กก.</th><th class="r">จำนวนเงิน</th></tr></thead>
               <tbody>
                 <tr v-for="(it, i) in o.items" :key="i"><td>{{ i + 1 }}</td><td>{{ it.name }}</td><td class="r">{{ formatNumber(it.bill?.weight) }}</td><td class="r">{{ formatNumber(it.bill?.pricePerKg) }}</td><td class="r"><b>{{ formatMoney(it.price) }}</b></td></tr>
               </tbody>
             </table>
-            <table v-else class="sub">
+            <table v-else class="sub" :class="{ real: arcOn(o) }">
               <thead>
-                <tr><th>#</th><th>เกรด</th><th>ภาชนะ</th><th class="r">ชั่งรวม (กก.)</th><th class="r">หักภาชนะ</th><th class="r">สุทธิ (กก.)</th><th class="r">ราคา/กก.</th><template v-if="o.arc && view === 'cmp'"><th class="r arc">หัก</th><th class="r arc">น้ำหนักจ่าย</th><th class="r arc">ราคาแจ้ง</th></template><th class="r">จำนวนเงิน</th></tr>
+                <tr><th>#</th><th>เกรด</th><th>ภาชนะ</th><th class="r">ชั่งรวม (กก.)</th><th class="r">หักภาชนะ</th><th class="r">สุทธิ (กก.)</th><th class="r">ราคา/กก.</th><template v-if="viewOf(o) === 'cmp'"><th class="r arc">หัก</th><th class="r arc">น้ำหนักจ่าย</th><th class="r arc">ราคาแจ้ง</th></template><th class="r">จำนวนเงิน</th></tr>
               </thead>
               <tbody>
                 <tr v-for="(it, i) in o.items" :key="i">
@@ -119,9 +129,9 @@ const statusText = { pending: 'PENDING', complete: 'COMPLETE', rejected: 'REJECT
                   <td>{{ container(it) || '—' }}</td>
                   <td class="r">{{ it.grossWeight != null ? formatNumber(it.grossWeight) : '—' }}</td>
                   <td class="r">{{ it.tare != null ? formatNumber(it.tare) : '—' }}</td>
-                  <td class="r">{{ formatNumber(it.netWeight) }}</td>
+                  <td class="r">{{ formatNumber(it.netWeight) }}<small v-if="it.waterKg > 0"> (หักน้ำ {{ it.waterPct }}% = {{ formatNumber(it.waterKg) }})</small></td>
                   <td class="r">{{ formatNumber(it.pricePerKg) }}</td>
-                  <template v-if="o.arc && view === 'cmp'"><td class="r arc">−{{ formatNumber(it.arc?.deduct) }}</td><td class="r arc">{{ formatNumber(it.bill?.weight) }}</td><td class="r arc">{{ formatNumber(it.bill?.pricePerKg) }}</td></template>
+                  <template v-if="viewOf(o) === 'cmp'"><td class="r arc">−{{ formatNumber(it.arc?.deduct) }}</td><td class="r arc">{{ formatNumber(it.bill?.weight) }}</td><td class="r arc">{{ formatNumber(it.bill?.pricePerKg) }}</td></template>
                   <td class="r"><b>{{ formatMoney(it.price) }}</b></td>
                 </tr>
                 <tr v-for="(a, i) in o.adjustments" :key="`a${i}`" class="adj">
@@ -138,7 +148,7 @@ const statusText = { pending: 'PENDING', complete: 'COMPLETE', rejected: 'REJECT
 </template>
 
 <style scoped>
-.arcv { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; } .arcv button { padding: 2px 12px; border-radius: 9999px; border: 1px solid #ddd6fe; background: #fff; font-size: 11.5px; font-weight: 600; color: #6d28d9; } .arcv button.on { background: #7c3aed; border-color: #7c3aed; color: #fff; } .arcv small { color: #6d28d9; font-size: 11px; } .arc { color: #6d28d9; }
+.arcv { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; } .arcv button { padding: 2px 12px; border-radius: 9999px; border: 1px solid #ddd6fe; background: #fff; font-size: 11.5px; font-weight: 600; color: #6d28d9; } .arcv button.on { background: #7c3aed; border-color: #7c3aed; color: #fff; } .arcv small { color: #6d28d9; font-size: 11px; } .arc { color: #6d28d9; } .arcv button.dim:not(.on) { opacity: .65; } .arcv small b { font-weight: 700; } table.real { box-shadow: inset 3px 0 0 #7c3aed; }
 .tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; background: #fff; border: 1px solid var(--slate-200); border-radius: var(--radius-lg); overflow: clip; }
 thead th { position: sticky; top: 0; z-index: 1; background: var(--slate-50); text-align: left; font-size: 11px; font-weight: 700; letter-spacing: .3px; color: var(--slate-500); padding: 10px 12px; border-bottom: 1px solid var(--slate-200); white-space: nowrap; }
 td { padding: 10px 12px; border-bottom: 1px solid var(--slate-100); vertical-align: middle; font-size: 13px; color: var(--slate-800); }

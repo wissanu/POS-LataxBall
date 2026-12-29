@@ -7,6 +7,9 @@ import AppIcon from './AppIcon.vue'
 import { useArcStore } from '@/stores/arc'
 import { useCartStore } from '@/stores/cart'
 import { useFactoryDayStore } from '@/stores/factoryDay'
+import { useProfitFilterStore } from '@/stores/profitFilter'
+import { useArcTargetAutofill } from '@/composables/useArcTargetAutofill'
+import { ARC_TARGET_MARGIN } from '@/utils/arcTarget'
 import { arcService } from '@/services/arcService'
 import { getErrorMessage } from '@/services/http'
 import { formatNumber, toNumber } from '@/utils/format'
@@ -19,9 +22,16 @@ const useArc = ref(true)
 const KEY = 'arc.panel.open'
 const open = ref((() => { try { return localStorage.getItem(KEY) !== '0' } catch { return true } })())
 watch(open, (v) => { try { localStorage.setItem(KEY, v ? '1' : '0') } catch { /* ไม่เป็นไร */ } })
-watchEffect(() => { cart.arcOn = arc.active && useArc.value })
+// บิลที่ชะลอไว้ล็อกโหมดของตัวเอง (holdArc) · บิลปกติใช้ช่อง "ใช้กับใบนี้"
+watchEffect(() => { cart.arcOn = arc.active && (cart.holdArc ?? useArc.value) })
 
-const assumedKg = ref('')
+// เลือกลูกค้า (มี DRC%) → เติมราคาจริงที่จะรับซื้อ = ราคาโรงงาน x DRC% − 0.5 และจำนวนเข่ง 1 ให้เลย · ผู้ใช้พิมพ์เองเมื่อไรก็แก้ทับได้ (ดู useArcTargetAutofill)
+const pf = useProfitFilterStore()
+const auto = useArcTargetAutofill({
+  cart, drc: computed(() => pf.drc), price: computed(() => factoryDay.price),
+  customerKey: computed(() => `${cart.customerType}|${cart.memberId ?? ''}|${cart.cleanName}`),
+})
+
 const est = ref(null), estErr = ref('')
 let timer, seq = 0
 // ค่าเฉลี่ยน้ำหนักยางจริงต่อตะกร้าที่ชั่งแล้ว (ถ้ามี) — ใช้แทนค่าที่คาดไว้
@@ -38,7 +48,7 @@ async function run() {
   try {
     const r = await arcService.estimate({
       customer: cart.customer, targetPrice: toNumber(cart.arcTarget), baskets: Math.round(toNumber(cart.arcBaskets)),
-      ...(toNumber(assumedKg.value) > 0 ? { avgBasketKg: toNumber(assumedKg.value) } : realAvg.value ? { avgBasketKg: Math.round(realAvg.value * 10) / 10 } : {}),
+      ...(toNumber(cart.arcAssumedKg) > 0 ? { avgBasketKg: toNumber(cart.arcAssumedKg) } : realAvg.value ? { avgBasketKg: Math.round(realAvg.value * 10) / 10 } : {}),
       ...(factoryDay.price ? { factoryPrice: factoryDay.price } : {}),
       dryness: cart.dryness ?? undefined, porosity: cart.porosity ?? undefined, knifeCount: cart.knifeCount ?? undefined, overnight: cart.arcOvernight,
     })
@@ -46,7 +56,7 @@ async function run() {
     est.value = r; cart.arcEst = r; cart.arcMult = r.extras.multiplier; cart.arcRate = r.estimate.rate
   } catch (e) { if (my === seq) { est.value = null; cart.arcEst = null; cart.arcRate = 0; estErr.value = getErrorMessage(e, 'ประมาณการไม่สำเร็จ') } }
 }
-watch([() => cart.arcTarget, () => cart.arcBaskets, assumedKg, () => cart.dryness, () => cart.porosity, () => cart.knifeCount, () => cart.arcOvernight, () => JSON.stringify(cart.customer), () => factoryDay.price, () => cart.arcOn, () => Math.round((realAvg.value ?? 0) / 5)], schedule, { immediate: true })
+watch([() => cart.arcTarget, () => cart.arcBaskets, () => cart.arcAssumedKg, () => cart.dryness, () => cart.porosity, () => cart.knifeCount, () => cart.arcOvernight, () => JSON.stringify(cart.customer), () => factoryDay.price, () => cart.arcOn, () => Math.round((realAvg.value ?? 0) / 5)], schedule, { immediate: true })
 onBeforeUnmount(() => { clearTimeout(timer); cart.arcOn = false; cart.arcRate = 0; cart.arcEst = null })
 
 const n = (v) => formatNumber(v)
@@ -73,20 +83,21 @@ const extrasText = computed(() => {
         <template v-else>กรอกราคาจริงและจำนวนตะกร้า</template>
       </span>
       <span v-else class="arc__mini">ไม่ใช้กับใบนี้</span>
-      <label class="arc__sw"><input v-model="useArc" type="checkbox" /> ใช้กับใบนี้</label>
+      <label class="arc__sw" :title="cart.holdArc != null ? 'บิลที่ชะลอไว้ล็อกโหมดนี้ เปลี่ยนไม่ได้' : undefined"><input type="checkbox" :checked="cart.holdArc ?? useArc" :disabled="cart.holdArc != null" @change="useArc = $event.target.checked" /> {{ cart.holdArc != null ? 'ล็อกจากบิลชะลอ' : 'ใช้กับใบนี้' }}</label>
     </header>
     <template v-if="open && cart.arcOn">
       <div class="arc__in">
-        <label>ราคาจริงที่จะรับซื้อ (บาท/กก.)<input v-model="cart.arcTarget" inputmode="decimal" placeholder="เช่น 42" /></label>
+        <label>ราคาจริงที่จะรับซื้อ (บาท/กก.)<input v-model="cart.arcTarget" inputmode="decimal" placeholder="เช่น 42" @input="auto.onTargetInput" /></label>
         <label>ราคาโรงงาน<input :value="factoryDay.price ?? ''" readonly placeholder="ตั้งที่แถบราคาโรงงาน" /></label>
-        <label>จำนวนตะกร้า<input v-model="cart.arcBaskets" inputmode="numeric" placeholder="เช่น 5" /></label>
-        <label>คาดว่าตะกร้าละ (กก.)<input v-model="assumedKg" inputmode="decimal" :placeholder="est ? String(est.assumedBasketKg) : 'ค่าเริ่มต้น'" /></label>
+        <label>จำนวนตะกร้า<input v-model="cart.arcBaskets" inputmode="numeric" placeholder="เช่น 5" @input="auto.onBasketsInput" /></label>
+        <label>คาดว่าตะกร้าละ (กก.)<input v-model="cart.arcAssumedKg" inputmode="decimal" :placeholder="est ? String(est.assumedBasketKg) : 'ค่าเริ่มต้น'" /></label>
         <label class="arc__chk"><input v-model="cart.arcOvernight" type="checkbox" /> ยางค้างคืน</label>
       </div>
+      <p v-if="auto.autoFilled.value" class="arc__hint">ราคาจริงที่จะรับซื้อ เติมให้อัตโนมัติ = ราคาโรงงาน {{ n(factoryDay.price) }} × DRC {{ n(pf.drc) }}% − {{ n(ARC_TARGET_MARGIN) }} (พิมพ์แก้เองได้)</p>
       <p v-if="estErr" class="arc__err">{{ estErr }}</p>
       <p v-else-if="!ready" class="arc__hint">กรอกราคาจริงที่ตั้งใจและจำนวนตะกร้า — การ์ดเกรดด้านล่างจะแสดงราคาจริงหลังหักและเกรดแนะนำ</p>
       <template v-else-if="est">
-        <p class="arc__hint">อมน้ำ / พรุน / จำนวนมีด ใช้ค่าที่เลือกใน panel ขวา · ปัจจัยหัก {{ extrasText }}<template v-if="est.customerDrcPct != null"> · ลูกค้า DRC {{ n(est.customerDrcPct) }}% (ร้าน {{ n(est.shopDrcPct) }}%)</template></p>
+        <p class="arc__hint">อมน้ำ / พรุน / จำนวนมีด ใช้ค่าที่เลือกใน panel ขวา · ปัจจัยหัก {{ extrasText }}<template v-if="est.extras.soakPct"> · <b>อมน้ำขั้นสุด: หักอย่างน้อย {{ n(est.extras.soakPct) }}% ของน้ำหนัก</b></template><template v-if="est.customerDrcPct != null"> · ลูกค้า DRC {{ n(est.customerDrcPct) }}% (ร้าน {{ n(est.shopDrcPct) }}%)</template></p>
         <p class="arc__sum">
           <span>หักตะกร้าละ <b>{{ n(est.estimate.deductPerBasket) }}</b> กก. ({{ pct(est.estimate.rate) }})</span>
           <span>เพื่อให้ราคาจริง {{ n(toNumber(cart.arcTarget)) }} ต้องแจ้ง <b>{{ n(est.estimate.needed) }}</b></span>
@@ -107,4 +118,11 @@ const extrasText = computed(() => {
 .arc__in input:not([type='checkbox']) { padding: 6px 9px; border: 1px solid var(--slate-200); border-radius: 8px; background: #fff; font-size: 13.5px; font-variant-numeric: tabular-nums; width: 100%; min-width: 0; } .arc__chk { flex-direction: row !important; align-items: center; gap: 6px !important; padding-bottom: 6px; }
 .arc__hint { font-size: 11.5px; color: var(--slate-500); line-height: 1.6; overflow-wrap: anywhere; } .arc__err { font-size: 12px; color: #dc2626; font-weight: 600; }
 .arc__sum { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 12.5px; color: var(--slate-700); margin: 0; } .arc__sum b { color: #5b21b6; }
+/* จอเตี้ย: ช่องกรอกเรียงให้ได้แถวเดียวมากที่สุด + ลดระยะ เพื่อให้แผงอยู่ในจอ */
+@media (max-height: 860px) {
+  .arc { gap: 5px; padding: 7px 10px; }
+  .arc__in { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 6px; }
+  .arc__in input:not([type='checkbox']) { padding: 4px 8px; }
+  .arc__hint { line-height: 1.45; margin: 0; }
+}
 </style>

@@ -52,6 +52,7 @@ const n = (v) => formatNumber(v)
     <h3>ส่วนเพิ่มการหัก (%) <small>คูณเพิ่มจากตาราง</small></h3>
     <div class="as__grid">
       <div class="as__grp"><b>ความอมน้ำ 1–5</b><span><input v-for="(_, i) in cfg.dryness" :key="i" v-model.number="cfg.dryness[i]" inputmode="decimal" /></span><small>1 แห้งมาก … 5 อมน้ำมาก</small></div>
+      <label>อมน้ำขั้นสุด (ยางแต่ง): หักอย่างน้อย % ของน้ำหนัก<input v-model.number="cfg.soakPct" inputmode="decimal" /></label>
       <div class="as__grp"><b>ความพรุน 1–5</b><span><input v-for="(_, i) in cfg.porosity" :key="i" v-model.number="cfg.porosity[i]" inputmode="decimal" /></span><small>1 น้อยมาก … 5 มากที่สุด</small></div>
       <div class="as__grp"><b>จำนวนมีด (ตั้งแต่ … มีด)</b>
         <span v-for="(k, i) in cfg.knife" :key="i" class="as__kn">≥ <input v-model.number="k.min" inputmode="numeric" /> มีด → +<input v-model.number="k.extra" inputmode="decimal" />%</span>

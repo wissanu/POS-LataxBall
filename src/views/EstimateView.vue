@@ -1,4 +1,5 @@
 <script setup>
+import { useArcStore } from '@/stores/arc'
 // ประเมินราคา มี 2 แผง (ย่อ/ขยายได้): "ขายส่งรายวัน (ฟ้าปราณี)" = สูตร P→A→B ด้านล่างนี้ พร้อมกราฟและวิธีคิด · "คำนวนราคารับซื้อ (ทั่วไป)" = GeneralPricePanel (F × y)
 // แผงขายส่งรายวัน — คำนวณความคุ้มค่าของการรับซื้อยางก้อนถ้วยด้วยสูตร P → A → B, น้ำหนักสูญเสีย L, ค่าใช้จ่ายคงที่ F, กำไรเป้าหมาย M
 //  1) เลือกวัน (ย้อนหลังได้ทุกวัน) → ดึงยางที่รับซื้อวันนั้นจาก Order List แยกตามสินค้า → ติ๊กเลือกสินค้า → น้ำหนัก W และราคาซื้อเฉลี่ย A ถูกใส่ช่องให้
@@ -15,6 +16,7 @@ import EstimateWaterfall from '@/components/EstimateWaterfall.vue'
 import GeneralPricePanel from '@/components/GeneralPricePanel.vue'
 import CustomerEstimatePanel from '@/components/CustomerEstimatePanel.vue'
 import FactoryPriceCard from '@/components/FactoryPriceCard.vue'
+import TargetPricePanel from '@/components/TargetPricePanel.vue'
 import LocalMarketCard from '@/components/LocalMarketCard.vue'
 import PriceHistoryPanel from '@/components/PriceHistoryPanel.vue'
 import { useRoute } from 'vue-router'
@@ -30,6 +32,7 @@ import { getErrorMessage } from '@/services/http'
 const auth = useAuthStore()
 const route = useRoute()
 const customerKey = computed(() => (typeof route.query.customer === 'string' ? route.query.customer : '')) // มาจากหน้า "ข้อมูลลูกค้า"
+const backfill = computed(() => route.query.backfill === '1') // มาจากป๊อปอัปเตือนวันที่ยังไม่ได้จดราคา → เปิดแผงให้เลย
 const panelOpen = ref(false) // แผง "ขายส่งรายวัน (ฟ้าปราณี)" ย่อ/ขยาย
 const canFinance = computed(() => auth.can('transport.read')) // ค่าใช้จ่าย/ขนส่งต้องมีสิทธิ์การขนส่ง
 
@@ -70,6 +73,8 @@ async function loadDay() {
   if (fin.status === 'fulfilled') { const x = fin.value; const tot = (x.laborCost || 0) + (x.transportCost || 0) + (x.otherCost || 0); if (tot > 0) info.expense = { labor: x.laborCost, transport: x.transportCost, other: x.otherCost, total: tot } }
   dayInfo.value = info
 }
+const arcStore = useArcStore()
+watch(() => arcStore.revision, loadDay) // สลับ arc → น้ำหนักรับซื้อของวันเปลี่ยนตาม
 // เลือกสินค้า → W = น้ำหนักรวม · A = ราคาซื้อเฉลี่ยถ่วงน้ำหนัก (ยอดเงิน ÷ น้ำหนัก)
 function applyPicked() {
   const sel = products.value.filter((p) => picked.value.has(p.key))
@@ -179,6 +184,8 @@ const steps = computed(() => {
     <div class="scroll">
       <!-- ประเมินรายลูกค้า: เปิดจากหน้า ข้อมูลลูกค้า (DRC ตอนซื้อเฉลี่ยของลูกค้าคนนั้น → ราคาที่ควรรับซื้อ + ราคาถ้าเทิร์นน้ำ) -->
       <!-- ราคาโรงงานวันนี้: ดึงราคากลางวันละครั้ง → ประเมิน → แก้เองได้ (แผงรายลูกค้าใช้ราคานี้เป็น P) -->
+      <!-- ราคารับซื้อจริงที่ควรซื้อ (ช่วงราคารายวัน): ย่อ/ขยายได้ จดย้อนหลังได้ — แสดงเทียบราคาซื้อจริงที่หน้า รายงานภาพรวม -->
+      <TargetPricePanel :key="route.query.t || 'tp'" :start-open="backfill" />
       <FactoryPriceCard />
       <!-- ราคาตลาดท้องถิ่น จ.จันทบุรี (ประมาณการ) แยกจากราคากลาง -->
       <LocalMarketCard />

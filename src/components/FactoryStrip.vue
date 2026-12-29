@@ -10,6 +10,7 @@ import { usePriceBoardStore } from '@/stores/priceBoard'
 import { useProfitFilterStore } from '@/stores/profitFilter'
 import { useArcStore } from '@/stores/arc'
 import CustomerDrcPicker from './CustomerDrcPicker.vue'
+import CustomerSummary from './CustomerSummary.vue'
 import { useToast } from '@/composables/useToast'
 import { formatMoney, formatNumber, round2, sanitizeDecimal, toNumber } from '@/utils/format'
 
@@ -77,17 +78,22 @@ const signed = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${formatMoney(v)}
 
 <template>
   <section class="fs" :class="{ 'fs--compact': compact }" aria-label="ราคาโรงงานและคาดการณ์กำไร">
-    <div class="fs__price" :class="{ 'fs__price--pulse': pulse, 'fs__price--missing': day.loaded && day.price == null }">
-      <label for="factory-price">ราคาโรงงาน <small>{{ board.isBackdated ? 'ของวันที่ลงบิล' : 'วันนี้' }} · บาท/กก. ยางแห้ง</small></label>
-      <div class="fs__row">
-        <input id="factory-price" ref="inputEl" :value="input" inputmode="decimal" maxlength="7" autocomplete="off" placeholder="เช่น 72.50" :disabled="!canSet || day.saving" :title="canSet ? undefined : 'ต้องมีสิทธิ์ตั้งราคา (ผู้จัดการ/ผู้ดูแลระบบ)'" @input="onInput" @keydown.enter.prevent="save" />
-        <button type="button" class="fs__save" :disabled="!canSet || !dirty || day.saving" @click="save">{{ day.saving ? '…' : 'บันทึก' }}</button>
+    <!-- ซ้าย: ราคาโรงงาน แล้วลูกค้าใต้ลงมา · ขวา: สรุป 2 บรรทัดของลูกค้า -->
+    <div class="fs__left">
+      <div class="fs__price" :class="{ 'fs__price--pulse': pulse, 'fs__price--missing': day.loaded && day.price == null }">
+        <label for="factory-price">ราคาโรงงาน <small>{{ board.isBackdated ? 'ของวันที่ลงบิล' : 'วันนี้' }} · บาท/กก. ยางแห้ง</small></label>
+        <div class="fs__row">
+          <input id="factory-price" ref="inputEl" :value="input" inputmode="decimal" maxlength="7" autocomplete="off" placeholder="เช่น 72.50" :disabled="!canSet || day.saving" :title="canSet ? undefined : 'ต้องมีสิทธิ์ตั้งราคา (ผู้จัดการ/ผู้ดูแลระบบ)'" @input="onInput" @keydown.enter.prevent="save" />
+          <button type="button" class="fs__save" :disabled="!canSet || !dirty || day.saving" @click="save">{{ day.saving ? '…' : 'บันทึก' }}</button>
+        </div>
+        <p v-if="day.loaded && day.price == null" class="fs__warn">ยังไม่ได้กำหนดราคาโรงงาน<template v-if="day.suggestion != null"> · ระบบประเมิน <button type="button" class="fs__sug" :disabled="!canSet" @click="useSuggestion">ใช้ {{ formatNumber(day.suggestion) }}</button></template></p>
+        <p v-else-if="day.error" class="fs__warn">{{ day.error }}</p>
       </div>
-      <p v-if="day.loaded && day.price == null" class="fs__warn">ยังไม่ได้กำหนดราคาโรงงาน<template v-if="day.suggestion != null"> · ระบบประเมิน <button type="button" class="fs__sug" :disabled="!canSet" @click="useSuggestion">ใช้ {{ formatNumber(day.suggestion) }}</button></template></p>
-      <p v-else-if="day.error" class="fs__warn">{{ day.error }}</p>
+
+      <CustomerDrcPicker />
     </div>
 
-    <CustomerDrcPicker class="fs__pick" />
+    <CustomerSummary />
 
     <div v-if="show" class="fs__est" role="status" aria-live="polite">
       <div class="c"><small>ราคาที่รับซื้อ (เฉลี่ย)</small><b>{{ formatNumber(calc.buy) }}</b><span v-if="!compact">บาท/กก. · {{ formatNumber(calc.kg) }} กก.</span></div>
@@ -100,8 +106,9 @@ const signed = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${formatMoney(v)}
 </template>
 
 <style scoped>
-.fs { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-start; padding: 10px 0 0; }
-.fs__price { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border-radius: var(--radius-md); background: #fff; border: 1px solid var(--slate-200); min-width: 250px; flex: 0 0 auto; }
+.fs { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-start; padding: 10px 0 0; }
+.fs__left { display: flex; flex-direction: column; gap: 8px; flex: 0 1 240px; min-width: 220px; max-width: 100%; }
+.fs__price { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border-radius: var(--radius-md); background: #fff; border: 1px solid var(--slate-200); }
 .fs__price label { font-size: 12px; font-weight: 700; color: var(--slate-800); } .fs__price small { font-weight: 500; color: var(--slate-400); margin-left: 4px; }
 .fs__price--missing { border-color: #fcd34d; background: var(--amber-50); }
 .fs__price--pulse { animation: pulse 0.7s ease-in-out 3; border-color: #dc2626; }
@@ -123,4 +130,9 @@ const signed = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${formatMoney(v)}
 .fs--compact .c { padding: 3px 7px; border-left-width: 3px; border-radius: 7px; gap: 0; }
 .fs--compact .c small { font-size: 8.5px; line-height: 1.3; white-space: nowrap; } .fs--compact .c b { font-size: 10.5px; line-height: 1.25; }
 @media (max-width: 900px) { .fs__est { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* จอคอมเล็ก/แท็บเล็ตแนวนอน: บีบคอลัมน์ให้กล่องสรุปยังอยู่ด้านข้าง */
+@media (min-width: 1101px) and (max-width: 1250px) {
+  .fs { column-gap: 8px; }
+  .fs__left { flex-basis: 220px; }
+}
 </style>

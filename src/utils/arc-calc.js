@@ -10,7 +10,7 @@ export function defaultConfig(profile = 'B') {
         stdDrcPct: 54, margin: 1, tolerance: 0.1,
         anchors: W.map((w, i) => ({ w, kg: p.anchors[i] })),
         minKg: 3, maxPct: 15,
-        dryness: [-10, -5, 0, 10, 25], porosity: [0, 0, 0, 5, 10],
+        dryness: [-10, -5, 0, 10, 25], soakPct: 15, porosity: [0, 0, 0, 5, 10],
         knife: [{ min: 1, extra: 0 }, { min: 6, extra: 5 }, { min: 11, extra: 10 }],
         overnight: 20,
         drc: { sensitivity: 1, cap: 25, minLots: 2 },
@@ -36,7 +36,7 @@ export function mergeConfig(raw) {
     return {
         stdDrcPct: num(c.stdDrcPct, d.stdDrcPct, 1, 100), margin: num(c.margin, d.margin, -20, 20), tolerance: num(c.tolerance, d.tolerance, 0, 5),
         anchors, minKg: num(c.minKg, d.minKg, 0, 50), maxPct: num(c.maxPct, d.maxPct, 1, 50),
-        dryness: arr5(c.dryness, d.dryness), porosity: arr5(c.porosity, d.porosity), knife,
+        dryness: arr5(c.dryness, d.dryness), soakPct: num(c.soakPct, d.soakPct, 1, 50), porosity: arr5(c.porosity, d.porosity), knife,
         overnight: num(c.overnight, d.overnight, -50, 200),
         drc: { sensitivity: num(c.drc?.sensitivity, d.drc.sensitivity, 0, 5), cap: num(c.drc?.cap, d.drc.cap, 0, 100), minLots: Math.round(num(c.drc?.minLots, d.drc.minLots, 1, 50)) },
         extraMin: num(c.extraMin, d.extraMin, -90, 0), extraMax: num(c.extraMax, d.extraMax, 0, 300),
@@ -58,6 +58,9 @@ export function baseDeduct(w, cfg) {
     const slope = n >= 2 ? (a[n - 1].kg - a[n - 2].kg) / (a[n - 1].w - a[n - 2].w) : a[n - 1].kg / a[n - 1].w;
     return a[n - 1].kg + slope * (w - a[n - 1].w);
 }
+/** ระดับความแห้ง "อมน้ำขั้นสุด" (ยางแต่ง) */
+export const SOAKED_LEVEL = 6;
+export const soakPctOf = (dryness, cfg) => (dryness === SOAKED_LEVEL ? cfg.soakPct ?? 15 : null);
 export function extrasFor(f, cfg) {
     const dryness = f.dryness && f.dryness >= 1 && f.dryness <= 5 ? cfg.dryness[f.dryness - 1] : 0;
     const porosity = f.porosity && f.porosity >= 1 && f.porosity <= 5 ? cfg.porosity[f.porosity - 1] : 0;
@@ -75,23 +78,25 @@ export function extrasFor(f, cfg) {
     const raw = dryness + porosity + knife + overnight + drc;
     const total = Math.min(cfg.extraMax, Math.max(cfg.extraMin, raw));
     const q = (v) => r2(v);
-    return { parts: { dryness: q(dryness), porosity: q(porosity), knife: q(knife), overnight: q(overnight), drc: q(drc) }, total: q(total), multiplier: r3(1 + total / 100) };
+    return { parts: { dryness: q(dryness), porosity: q(porosity), knife: q(knife), overnight: q(overnight), drc: q(drc) }, total: q(total), multiplier: r3(1 + total / 100), soakPct: soakPctOf(f.dryness, cfg) };
 }
-/** หักของตะกร้า 1 ใบ (กก.) */
-export function deductFor(w, multiplier, cfg) {
+/** หักของตะกร้า 1 ใบ (กก.) · soakPct (เฉพาะอมน้ำขั้นสุด) = หักอย่างน้อย % นี้ของน้ำหนัก ไม่ถูกจำกัดด้วย maxPct และไม่น้อยกว่าที่หักตามปกติ */
+export function deductFor(w, multiplier, cfg, soakPct = null) {
     if (!(w > 0))
         return { base: 0, deduct: 0, payable: 0 };
     const base = baseDeduct(w, cfg);
     let d = Math.max(cfg.minKg, base * multiplier);
     d = Math.min(d, Math.max(cfg.minKg, (w * cfg.maxPct) / 100));
+    if (soakPct)
+        d = Math.max(d, (w * soakPct) / 100);
     d = Math.min(d, w);
     d = r1(d);
     return { base: r2(base), deduct: d, payable: r3(w - d) };
 }
-export function calcLot(rows, multiplier, cfg) {
+export function calcLot(rows, multiplier, cfg, soakPct = null) {
     const out = rows.map((r) => {
         const net = Math.max(0, r3(r.gross - r.tare));
-        const d = deductFor(net, multiplier, cfg);
+        const d = deductFor(net, multiplier, cfg, soakPct);
         return { gross: r.gross, tare: Math.min(r.tare, r.gross), net, base: d.base, deduct: d.deduct, payable: d.payable };
     });
     const net = r3(out.reduce((s, r) => s + r.net, 0)), deduct = r3(out.reduce((s, r) => s + r.deduct, 0));
@@ -110,7 +115,7 @@ export const effectivePrice = (posted, rate) => r2(posted * (1 - rate));
 export const lineAmount = (payable, posted) => r2(payable * posted);
 export function estimate(grades, e, cfg) {
     const w = e.avgNetKg > 0 ? e.avgNetKg : cfg.assumeBasketKg;
-    const d = deductFor(w, e.multiplier, cfg);
+    const d = deductFor(w, e.multiplier, cfg, e.soakPct);
     const rate = d.deduct / w;
     const ceiling = e.factoryPrice != null && e.factoryPrice > 0 ? ceilingOf(e.factoryPrice, cfg) : null;
     const limit = ceiling ? Math.min(r2(e.target + cfg.tolerance), ceiling.raw) : r2(e.target + cfg.tolerance);
@@ -126,7 +131,7 @@ export function estimate(grades, e, cfg) {
     }
     const rec = rows.find((r) => r.recommended);
     const sens = [60, 70, 80].map((kg) => {
-        const dd = deductFor(kg, e.multiplier, cfg), rt = dd.deduct / kg;
+        const dd = deductFor(kg, e.multiplier, cfg, e.soakPct), rt = dd.deduct / kg;
         return { kg, rate: rt, effOfRecommended: rec ? effectivePrice(rec.posted, rt) : null };
     });
     return { deductPerBasket: d.deduct, rate, payablePerBasket: d.payable, needed: neededPosted(e.target, rate), limit, ceiling, targetOverCeiling: !!ceiling && e.target > ceiling.raw + 1e-9, rows, sensitivity: sens };

@@ -20,6 +20,7 @@ const error = ref('')
 const sort = ref('drcAsc')
 const SORTS = [
   { v: 'drcAsc', label: 'DRC ต่ำ → สูง' }, { v: 'drcDesc', label: 'DRC สูง → ต่ำ' },
+  { v: 'lossDesc', label: 'น้ำหาย มาก → น้อย' }, { v: 'lossAsc', label: 'น้ำหาย น้อย → มาก' },
   { v: 'kg', label: 'ซื้อมากสุด' }, { v: 'recent', label: 'ล่าสุด' }, { v: 'name', label: 'ชื่อ ก-ฮ' },
 ]
 const TYPE = { member: 'ลูกค้าประจำ', general: 'ลูกค้าทั่วไป', garden: 'สวน' }
@@ -44,6 +45,7 @@ const rows = computed(() => {
   const num = (v, d) => (v == null ? d : v)
   const by = {
     drcAsc: (a, b) => num(a.drcPct, 999) - num(b.drcPct, 999), drcDesc: (a, b) => num(b.drcPct, -1) - num(a.drcPct, -1),
+    lossDesc: (a, b) => num(b.waterLoss?.lossPct, -999) - num(a.waterLoss?.lossPct, -999), lossAsc: (a, b) => num(a.waterLoss?.lossPct, 999) - num(b.waterLoss?.lossPct, 999),
     kg: (a, b) => b.boughtKg - a.boughtKg, recent: (a, b) => (a.lastBuyDate < b.lastBuyDate ? 1 : -1), name: (a, b) => a.name.localeCompare(b.name, 'th'),
   }
   return [...list].sort(by[sort.value])
@@ -80,7 +82,7 @@ const trendTxt = (t) => (t == null ? '' : `${t > 0 ? '▲' : t < 0 ? '▼' : '='
         <p v-if="!rows.length" class="muted">{{ find.customerQuery ? `ไม่พบลูกค้าที่ชื่อตรงกับ “${find.customerQuery}”` : 'ยังไม่มีลูกค้าที่กรอกชื่อ — ใส่ชื่อลูกค้าที่หน้ารับออเดอร์ใหม่ แล้วผูกยางกับบิลขายโรงงานที่หน้า การขนส่ง' }}</p>
         <ul v-else class="list">
           <li v-for="c in rows" :key="c.key">
-            <CustomerCard :c="c" :tone="tone(c)" :type-label="TYPE[c.type]" :conf-label="CONF[c.confidence]" :no-conf="CONF.none" :periods="data.periods?.byCustomer?.[c.key] ?? null" :shop-periods="data.periods?.shop ?? null" @estimate="open" @changed="load(true)" />
+            <CustomerCard :c="c" :tone="tone(c)" :type-label="TYPE[c.type]" :conf-label="CONF[c.confidence]" :no-conf="CONF.none" :periods="data.periods?.byCustomer?.[c.key] ?? null" :shop-periods="data.periods?.shop ?? null" :shop-loss="data.shopWaterLoss ?? null" @estimate="open" @changed="load(true)" />
           </li>
         </ul>
 
@@ -128,6 +130,7 @@ h1 { font-size: 24px; font-weight: 800; letter-spacing: -.4px; color: var(--slat
 .tile { padding: 10px 12px; border-radius: var(--radius-md); background: #fff; border: 1px solid var(--slate-100); display: flex; flex-direction: column; gap: 2px; }
 .tile small, .tile em { font-style: normal; font-size: 11px; color: var(--slate-500); } .tile b { font-size: 20px; font-weight: 800; color: var(--slate-900); }
 .list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 10px; }
+.list > li { display: grid; min-width: 0; } /* การ์ดในแถวเดียวกันสูงเท่ากัน */
 .list > li:has(.cc--open) { grid-column: 1 / -1; }
 .row-unused { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 14px; text-align: left; background: #fff; border: 1px solid var(--slate-100); border-left-width: 4px; border-radius: var(--radius-lg, 14px); cursor: pointer; color: var(--slate-500); }
 .row:hover { box-shadow: 0 2px 10px rgba(15, 23, 42, .08); }

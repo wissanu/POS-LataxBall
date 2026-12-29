@@ -13,7 +13,7 @@ import { MIN_PROFIT_PER_KG } from '@/stores/profitFilter'
 import { formatThaiDate } from '@/utils/dates'
 import { formatKg, formatMoney, formatNumber, firstLetter, round2, sanitizeDecimal, toNumber } from '@/utils/format'
 
-const props = defineProps({ c: { type: Object, required: true }, tone: { type: String, default: 'idle' }, typeLabel: { type: String, default: '' }, confLabel: { type: String, default: '' }, noConf: { type: String, default: '' }, periods: { type: Object, default: null }, shopPeriods: { type: Object, default: null } })
+const props = defineProps({ c: { type: Object, required: true }, tone: { type: String, default: 'idle' }, typeLabel: { type: String, default: '' }, confLabel: { type: String, default: '' }, noConf: { type: String, default: '' }, periods: { type: Object, default: null }, shopPeriods: { type: Object, default: null }, shopLoss: { type: Object, default: null } })
 const emit = defineEmits(['estimate', 'changed'])
 const toast = useToast()
 
@@ -71,6 +71,12 @@ const spark = computed(() => {
 })
 const curSeason = computed(() => props.periods?.seasons?.find((x) => x.current) ?? null)
 const avgDrc = computed(() => (props.c.drcPct == null ? null : props.c.drcPct))
+// ---- อัตราสูญเสียน้ำ (น้ำหนักหายจากตอนรับซื้อถึงโรงงานชั่ง) ----
+const water = computed(() => props.c.waterLoss ?? null)
+const waterRounds = computed(() => detail.value?.waterRounds ?? [])
+const vsShop = computed(() => (water.value && props.shopLoss ? round2(water.value.lossPct - props.shopLoss.lossPct) : null))
+const lossCls = (v) => (v == null || !props.shopLoss ? '' : v > props.shopLoss.lossPct ? 'dn' : v < props.shopLoss.lossPct ? 'up' : '')
+const heldTxt = (h) => (h == null ? '–' : h < 48 ? `${formatNumber(Math.round(h * 10) / 10)} ชม.` : `${formatNumber(Math.round(h / 2.4) / 10)} วัน`)
 const dates = (r) => r.buyDates.map((d) => formatThaiDate(d)).join(', ')
 const trendTxt = (t) => (t == null ? '' : `${t > 0 ? '▲' : t < 0 ? '▼' : '='} ${formatNumber(Math.abs(t))} จุด`)
 </script>
@@ -83,7 +89,6 @@ const trendTxt = (t) => (t == null ? '' : `${t > 0 ? '▲' : t < 0 ? '▼' : '='
       <span class="who">
         <b>{{ c.name }} <span v-if="c.note" class="cc__flag" title="มี note เฝ้าระวัง"><AppIcon name="message" :size="12" /> note</span><span v-if="c.maxBuyPrice != null" class="cc__flag cc__flag--cap" title="เกณฑ์ราคารับซื้อสูงสุดที่ตั้งไว้">เกณฑ์ ≤ {{ formatNumber(c.maxBuyPrice) }}</span></b>
         <small>{{ typeLabel }} · ขายให้ร้าน {{ c.orders }} ใบ · {{ formatKg(c.boughtKg) }} · ล่าสุด {{ c.lastBuyDate }}</small>
-        <CustomerProfile v-if="!open" :customer="c" compact />
       </span>
       <span class="drc">
         <template v-if="c.drcPct != null">
@@ -92,8 +97,17 @@ const trendTxt = (t) => (t == null ? '' : `${t > 0 ? '▲' : t < 0 ? '▼' : '='
         </template>
         <template v-else><b class="na">–</b><small>{{ noConf }}</small></template>
       </span>
+      <span class="drc loss">
+        <template v-if="water">
+          <b>{{ formatNumber(water.lossPct) }}%</b>
+          <small>น้ำหาย · {{ water.rounds }} รอบ</small>
+        </template>
+        <template v-else><b class="na">–</b><small>น้ำหาย</small></template>
+      </span>
       <!-- ย่อ: ปุ่มไอคอนเล็ก เรียกหน้า "ประเมินราคา" เดิม -->
       <button v-if="!open" type="button" class="cc__icon" title="ประเมินราคา" aria-label="ประเมินราคา" @click.stop="emit('estimate', c)"><AppIcon name="cash" :size="16" /></button>
+      <!-- ป้ายลักษณะยางอยู่แถวล่างเต็มความกว้าง การ์ดจึงเตี้ยและสูงเท่า ๆ กัน -->
+      <CustomerProfile v-if="!open" class="cc__tags" :customer="c" compact />
     </div>
 
     <div v-if="open" class="cc__body">
@@ -103,6 +117,38 @@ const trendTxt = (t) => (t == null ? '' : `${t > 0 ? '▲' : t < 0 ? '▼' : '='
         <span>DRC% เฉลี่ย <b>{{ avgDrc == null ? '–' : `${formatNumber(avgDrc)}%` }}</b></span>
         <span>ราคารับซื้อเฉลี่ย <b>{{ detail?.avgBuyPrice == null ? '–' : `${formatNumber(detail.avgBuyPrice)} บาท/กก.` }}</b></span>
         <span>เฉลี่ยตรง ๆ (เทียบ) <b>{{ c.simplePct == null ? '–' : `${formatNumber(c.simplePct)}%` }}</b></span>
+      </div>
+
+      <div class="cc__per">
+        <div class="cc__perh"><b>อัตราสูญเสียน้ำ (ตอนรับซื้อ → โรงงานชั่ง)</b></div>
+        <template v-if="water">
+          <div class="cc__sum">
+            <span>เฉลี่ยถัวน้ำหนัก <b>{{ formatNumber(water.lossPct) }}%</b></span>
+            <span v-if="shopLoss">ทั้งร้าน <b>{{ formatNumber(shopLoss.lossPct) }}%</b></span>
+            <span v-if="vsShop != null">เทียบร้าน <b :class="lossCls(water.lossPct)">{{ vsShop > 0 ? '▲ หายมากกว่า' : vsShop < 0 ? '▼ หายน้อยกว่า' : 'เท่ากัน' }} {{ vsShop ? formatNumber(Math.abs(vsShop)) : '' }}</b></span>
+            <span>น้ำหนักหายรวม <b>{{ formatKg(water.lossKg) }}</b> จาก {{ formatKg(water.kg) }}</span>
+            <span>เวลาจากซื้อถึงโรงงาน <b>{{ heldTxt(water.avgHours) }}</b></span>
+            <span>เที่ยวที่มียางคนนี้คนเดียว <b>{{ water.soloLossPct == null ? '–' : `${formatNumber(water.soloLossPct)}%` }}</b> ({{ water.soloRounds }} รอบ)</span>
+          </div>
+          <div v-if="waterRounds.length" class="scroll-x cc__scroll">
+            <table class="cc__tb">
+              <thead><tr><th>ขายโรงงาน</th><th>ซื้อยางวันที่</th><th class="r">น้ำหนัก</th><th class="r">สูญเสีย</th><th class="r">หาย (กก.)</th><th class="r">ซื้อ → โรงงาน</th><th>ที่มาของค่า</th></tr></thead>
+              <tbody>
+                <tr v-for="r in waterRounds" :key="r.lotId">
+                  <td><b>{{ r.saleNo }}</b><small>{{ formatThaiDate(r.saleDate) }}</small></td>
+                  <td>{{ dates(r) || '–' }}</td>
+                  <td class="r">{{ formatKg(r.kg) }}</td>
+                  <td class="r strong"><i :class="lossCls(r.lossPct)">{{ formatNumber(r.lossPct) }}%</i></td>
+                  <td class="r">{{ formatKg(r.lossKg) }}</td>
+                  <td class="r">{{ heldTxt(r.hours) }}</td>
+                  <td>{{ r.solo ? 'ยางคนเดียวทั้งเที่ยว' : 'ค่าร่วมของเที่ยว' }}<small v-if="!r.solo">ส่วนของคนนี้ {{ formatNumber(r.sharePct) }}%</small></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
+        <p v-else class="cc__muted">ยังไม่มีรอบที่ส่งโรงงาน (ต้องเลือกใบรับซื้อต้นทางที่หน้า การขนส่ง)</p>
+        <p class="cc__muted">สูญเสีย = (น้ำหนักยางจริงที่ซื้อ − น้ำหนักโรงงานชั่ง) ÷ น้ำหนักที่ซื้อ · โรงงานชั่งรวมทั้งเที่ยว เที่ยวที่ปนหลายคนจึงได้ค่าเดียวกันทุกคน ดูค่าจากเที่ยวคนเดียวประกอบ · รอบที่ค้างนานมักหายมากกว่า จึงควรดูเวลาประกอบ · นับเฉพาะเที่ยวยางก้อนถ้วยล้วน</p>
       </div>
 
       <div class="cc__per">
@@ -183,7 +229,11 @@ const trendTxt = (t) => (t == null ? '' : `${t > 0 ? '▲' : t < 0 ? '▼' : '='
 .cc { background: #fff; border: 1px solid var(--slate-100); border-left-width: 4px; border-radius: var(--radius-lg, 14px); overflow: hidden; }
 .cc--bad { border-left-color: #dc2626; } .cc--ok { border-left-color: #16a34a; } .cc--mid { border-left-color: #d97706; } .cc--idle { border-left-color: var(--slate-200); }
 .cc--open { grid-column: 1 / -1; box-shadow: 0 2px 12px rgba(15, 23, 42, .07); }
+.cc:not(.cc--open) { display: flex; flex-direction: column; } .cc:not(.cc--open) > .cc__head { flex: 1; }
 .cc__head { display: flex; align-items: center; gap: 12px; padding: 12px 14px; cursor: pointer; } .cc__head:hover { background: var(--slate-50); }
+.cc:not(.cc--open) > .cc__head { flex-wrap: wrap; align-content: center; row-gap: 6px; }
+.cc:not(.cc--open) .who { flex: 1 1 140px; }
+.cc__tags { flex-basis: 100%; padding-left: 28px; }
 .cc__chev { color: var(--slate-400); flex: none; }
 .av { flex: none; width: 38px; height: 38px; border-radius: 9999px; background: var(--blue-50); color: var(--blue-700); display: grid; place-items: center; font-weight: 800; }
 .who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -191,6 +241,9 @@ const trendTxt = (t) => (t == null ? '' : `${t > 0 ? '▲' : t < 0 ? '▼' : '='
 .cc__flag { margin-left: 6px; display: inline-flex; align-items: center; gap: 3px; padding: 0 7px; border-radius: 9999px; background: var(--amber-50); color: #b45309; font-size: 10.5px; font-weight: 700; vertical-align: middle; }
 .drc { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
 .drc b { font-size: 20px; font-weight: 800; color: var(--slate-900); } .drc b.na { color: var(--slate-400, #94a3b8); }
+.loss { min-width: 76px; }
+.cc__sum b.up { color: #15803d; } .cc__sum b.dn { color: #dc2626; }
+.cc__scroll { max-height: 320px; overflow: auto; }
 .drc i { font-style: normal; font-weight: 700; } .drc i.up { color: var(--green-700); } .drc i.dn { color: var(--red-700); }
 .cc__icon { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--blue-50); color: var(--blue-700); border: 1px solid var(--blue-100); } .cc__icon:hover { background: var(--blue-100); }
 .cc__body { padding: 4px 16px 14px 18px; display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--slate-100); }
@@ -215,4 +268,14 @@ const trendTxt = (t) => (t == null ? '' : `${t > 0 ? '▲' : t < 0 ? '▼' : '='
 .cc__act { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .cc__btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 16px; border-radius: 10px; background: var(--blue-600); color: #fff; font-size: 13px; font-weight: 700; } .cc__btn:hover { filter: brightness(.95); }
 .cc__btn--soft { background: var(--slate-100); color: var(--slate-700); } .cc__btn:disabled { opacity: .45; cursor: not-allowed; }
+/* การ์ดแคบ (แท็บเล็ตแนวนอน 2 คอลัมน์): ชื่อ + ปุ่ม อยู่แถวบน · ตัวเลขอยู่แถวถัดไป ไม่บีบชื่อ */
+.cc { container-type: inline-size; }
+@container (max-width: 500px) {
+  .cc:not(.cc--open) .who { flex-basis: calc(100% - 135px); }
+  .cc:not(.cc--open) .cc__icon { order: 1; }
+  .cc:not(.cc--open) .drc { order: 2; margin-left: auto; }
+  .cc:not(.cc--open) .drc ~ .drc { margin-left: 0; }
+  .cc:not(.cc--open) .cc__tags { order: 5; }
+}
+.cc__tags { order: 5; }
 </style>

@@ -1,14 +1,13 @@
 import { computed, onBeforeUnmount, watch } from 'vue'
 import { useCartStore } from '@/stores/cart'
 import { useArcStore } from '@/stores/arc'
-import { deductFor } from '@/utils/arc-calc'
+import { deductFor, soakPctOf } from '@/utils/arc-calc'
 import { emptySnapshot, publish } from '@/utils/customerDisplay'
 import { round2, toNumber } from '@/utils/format'
 
 /**
  * ส่งข้อมูลของ panel ขวา (ตะกร้า) ไปจอลูกค้าทุกครั้งที่เปลี่ยน — ใช้ในหน้ารับออเดอร์ใหม่
- *   ไม่ใช้ arc: ชั่ง · เข่ง · สุทธิ = ชั่ง − เข่ง
- *   ใช้ arc: คอลัมน์ "ชั่ง" แสดงน้ำหนักหลังหักเข่ง (เช่น 10.70 − 3.00 = 7.70) · เข่งเท่าเดิม · "สุทธิ" = น้ำหนักที่จ่ายจริงหลังหัก arc (7.70 → 4.70) · ไม่แสดงค่าที่หัก/ % หัก
+ *   ชั่ง = ตามตาชั่ง · เข่ง · หัก (เฉพาะใบที่ใช้ arc) · สุทธิ = ชั่ง − เข่ง − หัก
  *   น้ำหนักรวม = ผลรวมน้ำหนักสุทธิที่แสดง · จำนวนเงิน = น้ำหนักสุทธิที่แสดง × ราคา
  */
 /**
@@ -29,13 +28,14 @@ export function buildSnapshot(cart) {
   if (live) for (const r of live.rows) items.push({ gross: toNumber(r.gross), tare: Math.min(toNumber(r.tare), toNumber(r.gross)), price: Number(live.price), cup: live.productType !== 'FOAM' })
   const rows = items.map((it, i) => {
     const net = round2(Math.max(0, it.gross - it.tare))
-    // ไม่ใช้ arc: ชั่ง / เข่ง / สุทธิ = ชั่ง − เข่ง
-    // ใช้ arc: ชั่ง = น้ำหนักหลังหักเข่ง (net) · สุทธิ = น้ำหนักที่จ่ายจริงหลังหัก arc (payable) — ไม่ส่งค่าที่หัก/ % หัก ไปให้ลูกค้าเห็น
-    const d = arcOn && it.cup ? deductFor(net, cart.arcMult, arcStore.config) : null
+    // ชั่ง = ตามตาชั่ง · เข่ง · หัก = น้ำหนักที่ arc หัก · สุทธิ = ชั่ง − เข่ง − หัก (ลูกค้าเห็นครบทุกค่า)
+    const d = arcOn && it.cup ? deductFor(net, cart.arcMult, arcStore.config, soakPctOf(cart.dryness, arcStore.config)) : null
     const shownNet = d ? round2(d.payable) : net
+    const deduct = round2(net - shownNet)
     return {
-      n: i + 1, gross: d ? net : round2(it.gross), tare: round2(it.tare), net: shownNet,
+      n: i + 1, gross: round2(it.gross), tare: round2(it.tare), net: shownNet,
       price: round2(it.price), amount: round2(shownNet * it.price),
+      ...(deduct > 0 ? { deduct } : {}),
     }
   })
   if (!rows.length) return { ...emptySnapshot(), customer: name }

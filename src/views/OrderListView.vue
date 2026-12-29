@@ -7,6 +7,7 @@ import OrdersTable from '@/components/OrdersTable.vue'
 import Pagination from '@/components/Pagination.vue'
 import ReceiptModal from '@/components/ReceiptModal.vue'
 import { useRouter } from 'vue-router'
+import { useArcStore } from '@/stores/arc'
 import { useAuthStore } from '@/stores/auth'
 import { PAGE_SIZE, RANGES, SALE_FILTERS, useOrderStore } from '@/stores/orders'
 import { useToast } from '@/composables/useToast'
@@ -65,6 +66,9 @@ onBeforeUnmount(() => {
   orders.stopPolling()
   orders.resetView() // ออกจากหน้านี้ = กลับไปโหมด "วันนี้" ไม่ค้างตัวกรองการค้นหา
 })
+// เปิด/ปิด arc (คีย์ลัดจากหน้านี้ก็ได้) → โหลดรายการใหม่ทันที เพราะข้อมูล arc ที่เซิร์ฟเวอร์ส่งมาขึ้นกับสถานะนี้
+const arcStore = useArcStore()
+watch(() => arcStore.revision, () => orders.load({ silent: true }))
 // ไม่แสดง error ในพื้นที่รายการ — แจ้งด้วย toast ครั้งเดียวเมื่อมีปัญหา
 watch(() => orders.error, (m) => m && toast.error(m))
 

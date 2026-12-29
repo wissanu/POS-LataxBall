@@ -45,11 +45,11 @@ describe('จอลูกค้า: ข้อมูลที่ส่ง', () =>
     expect('adjust' in s).toBe(false)
   })
 
-  it('เปิด arc: ชั่ง = น้ำหนักหลังหักเข่ง · สุทธิ = น้ำหนักจ่ายจริงหลังหัก arc · ไม่มีค่าที่หัก/ % · เงิน = สุทธิที่แสดง × ราคา', () => {
+  it('เปิด arc: ชั่งตามตาชั่ง · แสดงค่าที่หัก · สุทธิ = ชั่ง − เข่ง − หัก · เงิน = สุทธิ × ราคา', () => {
     const cart = setup(true)
     cart.setGroup(gradeA, XXL, [{ gross: '73' }])
     const r = buildSnapshot(cart).rows[0]
-    expect(r.gross).toBe(70); expect(r.tare).toBe(3); expect(r.net).toBe(66.5)   // 73 − 3 = 70 → หัก 3.5 → 66.5
+    expect(r.gross).toBe(73); expect(r.tare).toBe(3); expect(r.deduct).toBe(3.5); expect(r.net).toBe(66.5)   // 73 − 3 − 3.5 = 66.5
     expect(r.amount).toBe(2992.5); expect(Math.round(r.net * r.price * 100) / 100).toBe(r.amount)
     expect('cut' in r).toBe(false); expect('cutPct' in r).toBe(false)
     expect(buildSnapshot(cart).totalNet).toBe(66.5)
@@ -87,7 +87,7 @@ describe('จอลูกค้า: ข้อมูลที่ส่ง', () =>
     cart.setGroup(gradeA, XXL, [{ gross: '73' }])
     const s = buildSnapshot(cart)
     expect(Object.keys(s).sort()).toEqual(['customer', 'garden', 'rows', 'total', 'totalNet', 'v'])
-    expect(Object.keys(s.rows[0]).sort()).toEqual(['amount', 'gross', 'n', 'net', 'price', 'tare'])
+    expect(Object.keys(s.rows[0]).sort()).toEqual(['amount', 'deduct', 'gross', 'n', 'net', 'price', 'tare'])
     expect(JSON.stringify(s)).not.toMatch(/arc|drc|profit|cost/i)
   })
 })

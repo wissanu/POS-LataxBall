@@ -30,7 +30,7 @@ const dec = (v) => sanitizeDecimal(v, 2)
 // ราคาโรงงาน P: ใช้ราคาโรงงานวันนี้จากการ์ดด้านบน (ประเมินจากราคากลาง/ที่คุณแก้) — พิมพ์ทับในแผงนี้ได้เฉพาะการคำนวณนี้
 const pTouched = ref(false)
 watch(() => fp.data?.price, (v) => { if (!pTouched.value && v != null) f.P = String(v) }, { immediate: true })
-const LEVELS = [{ v: 1, t: 'แห้งมาก' }, { v: 2, t: 'แห้ง' }, { v: 3, t: 'ปกติ' }, { v: 4, t: 'อมน้ำ' }, { v: 5, t: 'อมน้ำมาก' }]
+const LEVELS = [{ v: 1, t: 'แห้งมาก' }, { v: 2, t: 'แห้ง' }, { v: 3, t: 'ปกติ' }, { v: 4, t: 'อมน้ำ' }, { v: 5, t: 'อมน้ำมาก' }, { v: 6, t: 'อมน้ำขั้นสุด' }]
 
 async function load() {
   loading.value = true; error.value = ''

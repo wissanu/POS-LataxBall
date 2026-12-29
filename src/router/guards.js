@@ -1,4 +1,5 @@
 import { useAuthStore } from '@/stores/auth'
+import { useArcStore } from '@/stores/arc'
 
 /** first screen the user is allowed to open (used after sign-in and when a page is forbidden) */
 const HOME_ORDER = [
@@ -17,6 +18,7 @@ export function homeRouteFor(auth) {
  *
  *  meta.requiresAuth  -> needs a valid session; silently refreshes an expired access token first
  *  meta.guestOnly     -> login; signed-in users are bounced to the app
+ *  meta.arcOnly       -> เฉพาะเจ้าของ arc ขณะเปิด arc (หน้า บิล) — ไม่ขึ้นกับตารางสิทธิ์
  *  meta.permission    -> permission code (or list: any one is enough) the user must hold, e.g. 'report.view'
  */
 export function registerAuthGuard(router) {
@@ -63,6 +65,12 @@ export function registerAuthGuard(router) {
     const need = to.meta.permission
     if (need && !(Array.isArray(need) ? auth.canAny(...need) : auth.can(need))) {
       return homeRouteFor(auth)
+    }
+
+    if (to.meta.arcOnly) {
+      const arc = useArcStore()
+      await arc.ensure(true) // ถามสถานะล่าสุด (อาจถูกเปิด/ปิดจากอีกเครื่อง)
+      if (!arc.active) return homeRouteFor(auth)
     }
     return true
   })

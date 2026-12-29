@@ -1,5 +1,5 @@
 <script setup>
-const DRYNESS = [{ v: 1, label: 'แห้งมาก' }, { v: 2, label: 'แห้ง' }, { v: 3, label: 'ปกติ' }, { v: 4, label: 'อมน้ำ' }, { v: 5, label: 'อมน้ำมาก' }] // ระดับความแห้ง/หมาดของยางลูกค้าใบนี้
+const DRYNESS = [{ v: 1, label: 'แห้งมาก' }, { v: 2, label: 'แห้ง' }, { v: 3, label: 'ปกติ' }, { v: 4, label: 'อมน้ำ' }, { v: 5, label: 'อมน้ำมาก' }, { v: 6, label: 'อมน้ำขั้นสุด' }] // ระดับความแห้ง/หมาดของยางลูกค้าใบนี้ (6 = ยางแต่ง: ยางน้ำใส่ถ้วยกวนกรด)
 const POROSITY = [{ v: 1, label: 'น้อยมาก' }, { v: 2, label: 'น้อย' }, { v: 3, label: 'ปานกลาง' }, { v: 4, label: 'มาก' }, { v: 5, label: 'มากที่สุด' }]
 const knife = (d) => { const n = (cart.knifeCount ?? 0) + d; cart.knifeCount = n < 1 ? null : Math.min(20, n) }
 import { ref, reactive, computed, onMounted, watch, nextTick } from 'vue'
@@ -8,9 +8,12 @@ import BaseButton from './BaseButton.vue'
 import AdditionModal from './AdditionModal.vue'
 import BaseModal from './BaseModal.vue'
 import PhotoPicker from './PhotoPicker.vue'
+import HeldBills from './HeldBills.vue'
+import { useArcStore } from '@/stores/arc'
 import { useAuthStore } from '@/stores/auth'
 import { useFactoryDayStore } from '@/stores/factoryDay'
 import { useCartStore } from '@/stores/cart'
+import { useHoldsStore } from '@/stores/holds'
 import { useMemberStore } from '@/stores/members'
 import { usePriceBoardStore } from '@/stores/priceBoard'
 import { useToast } from '@/composables/useToast'
@@ -26,6 +29,8 @@ import { formatThaiDate } from '@/utils/dates'
  *   ย่อแผง: ซ่อนแผงทั้งหมด เหลือปุ่มลอย (ไอคอนรายการ) ที่ขอบขวา — กดอีกครั้งเพื่อเปิดกลับ
  */
 const cart = useCartStore()
+const holds = useHoldsStore()
+const arcStore = useArcStore()
 const members = useMemberStore()
 const board = usePriceBoardStore()
 const toast = useToast()
@@ -129,8 +134,21 @@ function editAddition(id) { editingAddition.value = id; additionOpen.value = tru
 const scopeLabel = (r) => (r.scope === 'all' ? 'ทุกตะกร้า' : `ลำดับ ${lineNo(r.scope)} ${r.line?.name ?? ''}`)
 const modeLabel = (r) => (r.mode === 'perKg' ? `เพิ่ม ${formatNumber(toNumber(r.value))} บาท/กก.` : 'เพิ่มเป็นเงิน')
 
+// ---- ชะลอบิล ----
+// สลับ/ปิดใบ = ออกจากโหมดแก้น้ำหนัก (ค่าที่พิมพ์ค้างไว้เป็นของใบเดิม)
+watch(() => [cart.holdId, holds.working], cancelEdit)
+function clearAll() {
+  if (cart.holdId) { cart.reset(); toast.info('ปิดบิลนี้จากแผงแล้ว — ข้อมูลที่ชะลอไว้ล่าสุดยังอยู่ในรายการ') } else cart.clear()
+}
+// อมน้ำขั้นสุดหักน้ำหนักเฉพาะเมื่อ arc ใช้กับใบนี้ — เจ้าของ arc ต้องรู้ถ้ายังไม่ได้หัก
+const soakState = computed(() => {
+  if (cart.dryness !== 6 || !arcStore.owner) return ''
+  return cart.arcOn && arcStore.active ? 'on' : 'off'
+})
+
 async function send(status, message) {
-  if (!cart.lines.length || busy.value) return
+  if (!cart.lines.length || busy.value || holds.working) return
+  if (arcStore.busy) return toast.info('กำลังบันทึก รอสักครู่แล้วลองอีกครั้ง') // กำลังสลับ arc อยู่ — รอให้สถานะนิ่งก่อนส่งบิล
   if (status !== 'draft') {
     if (cart.customerType === 'member' && !cart.member) return toast.error('กรุณาเลือกลูกค้าประจำ (เลือกได้ที่หน้าต่างเกรด)')
     if (cart.customerType === 'garden' && !cart.sharePctValid) return toast.error('เปอร์เซ็นต์ส่วนแบ่งลูกจ้างสวนต้องมากกว่า 0 และไม่เกิน 100 (ตั้งได้ที่หน้าต่างเกรด)')
@@ -139,11 +157,13 @@ async function send(status, message) {
     if (cart.customerType !== 'member' && !cart.cleanName) { nameDraft.value = ''; alertKind.value = 'name'; return }
   }
   busy.value = true
+  const billDate = board.isBackdated ? board.date : undefined // ย้อนหลัง: ลงบิลเป็นวันที่ที่เลือก (จำไว้ก่อน — ออกบิลชะลอข้ามวันแล้วหน้าจอจะกลับเป็นวันนี้)
   try {
-    const order = await cart.submit(status, board.isBackdated ? board.date : undefined) // ย้อนหลัง: ลงบิลเป็นวันที่ที่เลือก
-    toast.success(`${message} · #${order.no}${board.isBackdated ? ` (ลงบิลวันที่ ${formatThaiDate(board.date)})` : ''}`)
+    const order = await cart.submit(status, billDate)
+    toast.success(`${message} · #${order.no}${billDate ? ` (ลงบิลวันที่ ${formatThaiDate(billDate)})` : ''}`)
   } catch (e) {
     toast.error(getErrorMessage(e, 'บันทึกรายการไม่สำเร็จ'))
+    arcStore.ensure(true) // เผื่อสถานะ arc ถูกสลับจากอีกแท็บ/เครื่อง → ให้หน้าจอตรงกับเซิร์ฟเวอร์ แล้วตรวจรายการก่อนบันทึกอีกครั้ง
   } finally {
     busy.value = false
   }
@@ -168,7 +188,12 @@ async function send(status, message) {
       </button>
     </header>
 
+      <HeldBills />
+
       <div class="pscroll">
+      <p v-if="cart.holdId" class="resumed" role="status">
+        <i v-if="cart.holdArc" class="resumed__a" role="img" aria-label="ใช้ arc">A</i>กำลังทำต่อจากบิลที่ชะลอไว้<template v-if="arcStore.owner"> · {{ cart.holdArc ? 'ใช้ arc' : 'ไม่ใช้ arc' }} (ล็อก)</template>
+      </p>
       <p v-if="board.isBackdated" class="backbill" role="status"><AppIcon name="clock" :size="13" /> บิลย้อนหลัง · ลงวันที่ <b>{{ formatThaiDate(board.date) }}</b></p>
 
       <!-- ลูกค้า: ข้อความอย่างเดียว (เลือกที่หน้าต่างเกรด) -->
@@ -182,7 +207,7 @@ async function send(status, message) {
         <button v-if="cart.lines.length" type="button" class="edit" :class="{ on: editing }" :aria-pressed="editing" :title="editing ? 'ยืนยันการแก้ไข (Enter)' : 'แก้ไขน้ำหนักสินค้า'" @click="toggleEdit">
           <AppIcon :name="editing ? 'check' : 'edit'" :size="13" /> {{ editing ? 'ยืนยัน' : 'แก้ไข' }}
         </button>
-        <button v-if="cart.lines.length" type="button" class="clear" :disabled="editing" @click="cart.clear()">ล้างทั้งหมด</button>
+        <button v-if="cart.lines.length" type="button" class="clear" :disabled="editing" @click="clearAll">ล้างทั้งหมด</button>
       </div>
 
       <div class="tbl scroll-y">
@@ -250,6 +275,8 @@ async function send(status, message) {
       <div class="dry" role="radiogroup" aria-label="ความแห้งของยาง">
         <span class="hold__lbl">ความแห้ง <small>(ไม่บังคับ · ไว้คำนวณ DRC% ลูกค้า)</small></span>
         <button v-for="d in DRYNESS" :key="d.v" type="button" role="radio" :aria-checked="cart.dryness === d.v" :class="[`dry--${d.v}`, { on: cart.dryness === d.v }]" @click="cart.dryness = cart.dryness === d.v ? null : d.v">{{ d.label }}</button>
+        <p v-if="soakState === 'on'" class="soak" role="status">ยางแต่ง: หักอย่างน้อย <b>{{ formatNumber(arcStore.config.soakPct) }}%</b> ของน้ำหนักทุกตะกร้า<template v-if="cart.arcLot"> · หักจริง <b>{{ formatNumber(cart.arcDeduct) }}</b> กก.</template></p>
+        <p v-else-if="soakState === 'off'" class="soak soak--off" role="alert">ยังไม่ได้หักน้ำหนัก — ใบนี้ไม่ได้ใช้ arc (เปิดด้วย Ctrl+Shift+K หรือติ๊ก “ใช้กับใบนี้”)</p>
       </div>
 
       <div class="dry" role="radiogroup" aria-label="ความพรุนของยาง">
@@ -291,6 +318,9 @@ async function send(status, message) {
       </div>
 
       <div class="actions">
+        <button type="button" class="holdbtn" :disabled="!cart.hasContent || editing || busy || holds.working" title="พักบิลนี้ไว้ก่อน เพื่อรับลูกค้าคนอื่น (ยังไม่ออกเลขที่บิล)" @click="holds.hold()">
+          <AppIcon name="clock" :size="14" /> {{ cart.holdId ? 'ชะลอต่อ' : 'ชะลอบิล' }}
+        </button>
         <BaseButton variant="soft" :disabled="!cart.lines.length || editing" @click="send('draft', 'บันทึกฉบับร่างแล้ว')"><AppIcon name="file" :size="14" /> Draft</BaseButton>
         <BaseButton variant="success" :loading="busy" :disabled="!cart.lines.length || editing || busy" @click="send('pending', 'พิมพ์บิลแล้ว')"><AppIcon name="printer" /> Bill &amp; Print</BaseButton>
       </div>
@@ -319,11 +349,20 @@ async function send(status, message) {
     <button v-if="collapsed" type="button" class="fab" aria-label="แสดงแผงรายการ" title="แสดงรายการ" @click="collapsed = false">
       <AppIcon name="list" :size="22" />
       <i v-if="cart.lines.length" class="fab__n">{{ cart.lines.length }}</i>
+      <i v-if="holds.items.length" class="fab__h" :title="`บิลชะลอ ${holds.items.length} ใบ`">{{ holds.items.length }}</i>
     </button>
   </Teleport>
 </template>
 
 <style scoped>
+.holdbtn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; padding: 0 12px; border-radius: var(--radius-md); border: 1px solid #fcd34d; background: var(--amber-50); color: var(--amber-700); font-size: 13px; font-weight: 700; }
+.holdbtn:hover:not(:disabled) { background: #fef3c7; }
+.holdbtn:disabled { opacity: .45; cursor: not-allowed; }
+.resumed { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; padding: 7px 10px; border-radius: var(--radius-md); background: var(--blue-50); border: 1px solid var(--blue-100); color: var(--blue-700); font-size: 12px; font-weight: 700; }
+.resumed__a { flex: none; width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: 14px; color: #fff; background: #7c3aed; }
+.soak { flex-basis: 100%; grid-column: 1 / -1; margin: 2px 0 0; font-size: 11.5px; line-height: 1.6; color: #6d28d9; }
+.soak--off { color: #b91c1c; font-weight: 700; }
+.fab__h { position: absolute; left: -6px; top: -6px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: #f59e0b; color: #fff; font-style: normal; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
 .arcsub { display: block; font-size: 10px; color: #7c3aed; font-weight: 600; }
 .arcsum dt, .arcsum dd { color: #6d28d9; }
 .cmt { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; padding: 8px 10px; border: 1px dashed var(--slate-200); border-radius: var(--radius-md); background: #fff; }
@@ -400,6 +439,7 @@ tbody td.c { text-align: center; color: var(--slate-500); }
 .dry button.on.dry--1, .dry button.on.dry--2 { background: #ecfdf5; border-color: #6ee7b7; color: #047857; }
 .dry button.on.dry--3 { background: var(--blue-50); border-color: var(--blue-100); color: var(--blue-700); }
 .dry button.on.dry--4, .dry button.on.dry--5 { background: #fffbeb; border-color: #fcd34d; color: #b45309; }
+.dry button.on.dry--6 { background: #fef2f2; border-color: #f87171; color: #b91c1c; }
 .dry button.on.por--1, .dry button.on.por--2 { background: #ecfdf5; border-color: #6ee7b7; color: #047857; }
 .dry button.on.por--3 { background: var(--blue-50); border-color: var(--blue-100); color: var(--blue-700); }
 .dry button.on.por--4, .dry button.on.por--5 { background: #fffbeb; border-color: #fcd34d; color: #b45309; }
@@ -424,6 +464,6 @@ tbody td.c { text-align: center; color: var(--slate-500); }
 .summary .total { border-top: 1px dashed var(--slate-200); padding-top: 6px; margin-top: 2px; }
 .summary .total dt { font-size: 14px; font-weight: 700; color: var(--slate-900); }
 .summary .total dd { font-size: 20px; font-weight: 700; color: var(--blue-600); }
-.actions { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; padding-top: 12px; }
+.actions { display: grid; grid-template-columns: auto 1fr 1.5fr; gap: 8px; padding-top: 12px; }
 .backbill { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; padding: 6px 12px; border-radius: var(--radius-md); background: var(--amber-50); border: 1px solid #fcd34d; font-size: 12px; font-weight: 600; color: var(--amber-700); } .backbill b { color: var(--amber-700); font-weight: 800; }
 </style>

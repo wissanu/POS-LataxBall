@@ -9,8 +9,9 @@ import { useCartStore } from '@/stores/cart'
 import { useMemberStore } from '@/stores/members'
 import { useSettingsStore } from '@/stores/settings'
 import { useArcStore } from '@/stores/arc'
-import { deductFor } from '@/utils/arc-calc'
+import { deductFor, soakPctOf } from '@/utils/arc-calc'
 import { useScale } from '@/composables/useScale'
+import { useSoundStore } from '@/stores/sound'
 import { useToast } from '@/composables/useToast'
 import { orderService } from '@/services/orderService'
 import { formatMoney, formatNumber, formatKg, sanitizeDecimal, toNumber, round2 } from '@/utils/format'
@@ -63,7 +64,7 @@ const tareOf = (m) => settings.tareOf(m)
 const netOf = (m, r) => Math.max(0, round2(toNumber(r.gross) - tareOf(m)))
 // arc เปิดอยู่ (และเป็นยางก้อนถ้วย): หักน้ำหนักรายแถวตามน้ำหนักยางจริงของแถวนั้น → ยอดเงิน = น้ำหนักจ่าย x ราคาแจ้ง (คำนวณแถวต่อแถว ตัวเลขแถวที่ผ่านไปแล้วไม่เปลี่ยน)
 const arcOn = computed(() => arcStore.active && cart.arcOn && props.product?.productType !== 'FOAM')
-const arcOf = (m, r) => (arcOn.value ? deductFor(netOf(m, r), cart.arcMult, arcStore.config) : null)
+const arcOf = (m, r) => (arcOn.value ? deductFor(netOf(m, r), cart.arcMult, arcStore.config, soakPctOf(cart.dryness, arcStore.config)) : null)
 const amountOf = (m, r) => round2((arcOf(m, r)?.payable ?? netOf(m, r)) * price.value)
 const blank = (r) => String(r.gross).trim() === ''
 const complete = (m, r) => toNumber(r.gross) > tareOf(m) // กรอกครบ = น้ำหนักสินค้ามากกว่าน้ำหนักภาชนะ (ภาชนะ/ราคาเติมให้อัตโนมัติ)
@@ -189,6 +190,7 @@ function onModel(v) {
 }
 // ---- เครื่องชั่ง: น้ำหนักนิ่ง → กรอกช่องน้ำหนัก + Tab อัตโนมัติ ----
 // ช่องน้ำหนักเป็น "น้ำหนักที่ชั่งได้รวมภาชนะ" อยู่แล้ว (ระบบหักภาชนะให้เอง) → ส่งน้ำหนักดิบจากเครื่องชั่งลงช่องตรง ๆ ไม่หักซ้ำ
+const soundStore = useSoundStore()
 const toGross = (kg) => (Math.round((Number(kg) + Number.EPSILON) * 100) / 100).toFixed(2)
 function onScaleSettled(kg) {
   if (!props.modelValue || askDiscard.value) return
@@ -198,8 +200,10 @@ function onScaleSettled(kg) {
   if (act?.id?.startsWith('gw-') && act.id !== `gw-${r.key}`) return // กำลังแก้แถวอื่นอยู่ → ไม่ยุ่ง
   r.gross = toGross(kg)
   error.value = ''
-  if (complete(mode.value, r)) addRow() // = กด Tab ที่ช่องน้ำหนักของแถวสุดท้าย → เพิ่มแถวใหม่แล้วโฟกัสให้
-  else {
+  if (complete(mode.value, r)) {
+    addRow() // = กด Tab ที่ช่องน้ำหนักของแถวสุดท้าย → เพิ่มแถวใหม่แล้วโฟกัสให้
+    soundStore.notify() // แจ้งเสียง "ชั่งเสร็จแล้ว" (ตั้งเสียงได้ที่ จัดแต่งระบบ › เสียง)
+  } else {
     error.value = `น้ำหนักที่ชั่งได้ ${formatKg(toNumber(r.gross))} ไม่เกินน้ำหนักภาชนะ (${formatKg(tare.value)}) — ตรวจสอบ หรือแก้ตัวเลขในช่อง`
     focusRow(r.key)
   }

@@ -1,4 +1,5 @@
 <script setup>
+import { useArcStore } from '@/stores/arc'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
@@ -106,6 +107,12 @@ watch(() => form.productType, () => { if (open.value) { srcSel.value = { ids: []
 const stockSummary = ref(null)
 async function loadStock() { try { stockSummary.value = (await stockService.unsold()).summary } catch { stockSummary.value = null } }
 onMounted(loadStock)
+// สลับ arc → โหลดน้ำหนักใหม่ · ในฟอร์ม: เที่ยวเดิม หรือช่อง "น้ำหนักที่ส่ง" ที่พิมพ์เอง ห้ามถูกเติมทับเพราะการสลับ
+const arcStore = useArcStore()
+watch(() => arcStore.revision, () => {
+  if (open.value && (editing.value || form.shippedKg !== lastAuto)) needBaseline = true
+  load(); loadStock(); loadDrafts()
+})
 const saving = ref(false)
 
 function resetSrc() { lastTotalKg = null; lastAuto = null }

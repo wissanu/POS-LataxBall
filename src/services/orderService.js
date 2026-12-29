@@ -18,5 +18,13 @@ export const orderService = {
   /** POST /orders/estimate — คาดการณ์ DRC% ตอนซื้อของลูกค้าคนนี้ก่อนกด Bill & Print -> { date, factoryPrice, drcPct, basis: 'CUSTOMER'|'SHOP'|null, confidence, lots, sePct, shopDrcPct } */
   // POST /orders รับ comment (ข้อความเฝ้าระวัง ≤ 500 ตัวอักษร) · ตอบ order.comment
   estimate: (payload) => http.post('/orders/estimate', payload).then((r) => r.data),
+  /** บิลที่ชะลอไว้ (หน้ารับออเดอร์ใหม่) */
+  holds: {
+    list: () => http.get('/orders/holds').then((r) => r.data),
+    get: (id) => http.get(`/orders/holds/${id}`).then((r) => r.data),
+    create: (payload, arc) => http.post('/orders/holds', { payload, arc }).then((r) => r.data),
+    update: (id, payload, arc) => http.patch(`/orders/holds/${id}`, { payload, arc }).then((r) => r.data),
+    remove: (id) => http.delete(`/orders/holds/${id}`),
+  },
   updateStatus: (id, status) => http.patch(`/orders/${id}`, { status }).then((r) => r.data),
 }

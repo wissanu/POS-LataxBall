@@ -10,6 +10,7 @@ const props = defineProps({
   series: { type: Array, required: true }, // [{ date, avg, min, max, prices }]
   grade: { type: String, default: 'all' },
   stats: { type: Object, default: null }, // { avg, min, max }
+  factory: { type: Array, default: () => [] }, // ราคาตามบิลโรงงาน [{ date, perKg, min, max, dry, bills }]
 })
 
 const root = ref(null)
@@ -22,7 +23,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => ro?.disconnect())
 
-const COLORS = { avg: '#2563eb', min: '#d97706', max: '#16a34a' }
+const COLORS = { avg: '#2563eb', min: '#d97706', max: '#16a34a', factory: '#9333ea' }
 const single = computed(() => props.grade !== 'all')
 const height = computed(() => (width.value < 480 ? 240 : 300))
 const m = { top: 14, right: 14, bottom: 30, left: 46 }
@@ -31,7 +32,8 @@ const innerH = computed(() => height.value - m.top - m.bottom)
 
 // the three plotted values per day (single grade: avg = min = max = that grade's price)
 const pts = computed(() => props.series.map((s) => ({ ...s, v: single.value ? s.avg : null })))
-const allVals = computed(() => props.series.flatMap((s) => (s.avg == null ? [] : [s.min, s.max, s.avg])))
+const factoryOf = computed(() => new Map(props.factory.map((f) => [f.date, f])))
+const allVals = computed(() => [...props.series.flatMap((s) => (s.avg == null ? [] : [s.min, s.max, s.avg])), ...props.factory.flatMap((f) => [f.min, f.max])])
 const lo = computed(() => (allVals.value.length ? Math.min(...allVals.value) : 0))
 const hi = computed(() => (allVals.value.length ? Math.max(...allVals.value) : 1))
 const yMin = computed(() => Math.floor(Math.max(0, lo.value - (hi.value - lo.value || 1) * 0.15))) // a little head-room; prices are not drawn from 0
@@ -64,6 +66,12 @@ const band = computed(() =>
     return `M${upper.join(' L')} L${lower.join(' L')} Z`
   }),
 )
+// จุดราคาโรงงานรายวันที่มีบิล (เส้นตั้ง = ช่วงต่ำ–สูงเมื่อวันนั้นมีหลายบิล) · เส้นเชื่อมข้ามวันที่ไม่ได้ขาย
+const fpts = computed(() => props.series.flatMap((s, i) => {
+  const f = factoryOf.value.get(s.date)
+  return f ? [{ i, x: xOf(i), y: yOf(f.perKg), lo: yOf(f.min), hi: yOf(f.max) }] : []
+}))
+const fpath = computed(() => fpts.value.map((p, k) => `${k ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '))
 const dots = (key) => props.series.flatMap((s, i) => (s[key] == null ? [] : [{ x: xOf(i), y: yOf(s[key]), i }]))
 
 const fmtDM = new Intl.DateTimeFormat('th-TH', { day: 'numeric', month: 'short' })
@@ -72,10 +80,12 @@ const tick = (s) => fmtDM.format(fromISODate(s.date))
 const full = (s) => fmtFull.format(fromISODate(s.date))
 
 const point = computed(() => props.series[active.value] ?? null)
+const fpoint = computed(() => (point.value ? factoryOf.value.get(point.value.date) ?? null : null))
 const tip = computed(() => {
   if (!point.value) return null
   const x = Math.min(Math.max(xOf(active.value), 100), width.value - 100)
-  const y = point.value.avg == null ? m.top + 20 : Math.max(yOf(point.value.max) - 10, 8)
+  const tops = [point.value.max, fpoint.value?.max].filter((v) => v != null)
+  const y = tops.length ? Math.max(yOf(Math.max(...tops)) - 10, 8) : m.top + 20
   return { left: `${x}px`, top: `${y}px` }
 })
 
@@ -121,6 +131,14 @@ const summary = computed(() => (props.stats
       <path v-for="(r, k) in runs('avg')" :key="`av${k}`" :d="path(r)" class="line line--avg" />
       <circle v-for="d in dots('avg')" :key="`d${d.i}`" :cx="d.x" :cy="d.y" :r="d.i === active ? 5 : n > 45 ? 0 : 2.5" class="dot" />
 
+      <g v-if="fpts.length">
+        <path :d="fpath" class="line line--factory" />
+        <template v-for="p in fpts" :key="`f${p.i}`">
+          <line v-if="p.lo !== p.hi" :x1="p.x" :x2="p.x" :y1="p.lo" :y2="p.hi" class="whisker" />
+          <rect :x="p.x - 3.5" :y="p.y - 3.5" width="7" height="7" :transform="`rotate(45 ${p.x} ${p.y})`" class="fdot" />
+        </template>
+      </g>
+
       <line v-if="point" :x1="xOf(active)" :x2="xOf(active)" :y1="m.top" :y2="m.top + innerH" class="cursor" />
 
       <g class="xl">
@@ -138,6 +156,12 @@ const summary = computed(() => (props.stats
         <span class="tip__row"><i :style="{ background: COLORS.min }" /> ต่ำสุด <em>{{ formatMoney(point.min) }}</em></span>
         <span class="tip__grades">{{ Object.entries(point.prices).map(([g, p]) => `${g} ${p}`).join(' · ') }}</span>
       </template>
+      <template v-if="fpoint">
+        <span class="tip__row tip__factory"><i :style="{ background: COLORS.factory }" /> โรงงานจ่าย <em>{{ formatMoney(fpoint.perKg) }} / กก.</em></span>
+        <span v-if="fpoint.min !== fpoint.max" class="tip__row">ช่วง <em>{{ formatMoney(fpoint.min) }} – {{ formatMoney(fpoint.max) }}</em></span>
+        <span v-if="fpoint.dry != null" class="tip__row">ยางแห้ง 100% <em>{{ formatMoney(fpoint.dry) }}</em></span>
+        <span class="tip__none">จาก {{ fpoint.bills }} บิลขายของวันนั้น</span>
+      </template>
     </div>
     <p class="sr-only" aria-live="polite">{{ point ? (point.avg == null ? `${full(point)} ไม่มีราคา` : `${full(point)} เฉลี่ย ${point.avg} ต่ำสุด ${point.min} สูงสุด ${point.max}`) : '' }}</p>
   </div>
@@ -152,6 +176,10 @@ svg:focus-visible { outline: 2px solid var(--blue-600); outline-offset: 2px; }
 .band { fill: #2563eb; opacity: .08; }
 .line { fill: none; stroke-linejoin: round; stroke-linecap: round; }
 .line--avg { stroke: #2563eb; stroke-width: 2.5; }
+.line--factory { stroke: #9333ea; stroke-width: 2; }
+.whisker { stroke: #9333ea; stroke-width: 3; opacity: .35; stroke-linecap: round; }
+.fdot { fill: #9333ea; stroke: #fff; stroke-width: 1; }
+.tip__factory { margin-top: 3px; padding-top: 5px; border-top: 1px solid #334155; }
 .line--max { stroke: #16a34a; stroke-width: 1.5; opacity: .85; }
 .line--min { stroke: #d97706; stroke-width: 1.5; opacity: .85; }
 .ref { stroke-width: 1.2; stroke-dasharray: 5 4; opacity: .8; }
