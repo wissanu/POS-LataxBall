@@ -91,7 +91,7 @@ async function doPrint() {
 
 <style scoped>
 .paper-wrap { max-height: min(56dvh, 560px); overflow: auto; padding: 14px; border-radius: var(--radius-md); background: var(--slate-100); border: 1px solid var(--slate-200); display: flex; justify-content: center; }
-.paper { display: block; width: 100%; max-width: 360px; height: auto; background: #fff; box-shadow: 0 2px 10px rgba(15, 23, 42, .18); align-self: flex-start; }
+.paper { display: block; width: 100%; max-width: 280px; height: auto; background: #fff; box-shadow: 0 2px 10px rgba(15, 23, 42, .18); align-self: flex-start; }
 .state { font-size: 13px; color: var(--slate-500); padding: 48px 0; }
 .driver { display: flex; align-items: center; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
 .driver__lead { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--slate-500); margin-right: 2px; }

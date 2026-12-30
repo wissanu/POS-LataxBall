@@ -5,6 +5,7 @@ import BaseButton from '@/components/BaseButton.vue'
 import BaseModal from '@/components/BaseModal.vue'
 import OrdersTable from '@/components/OrdersTable.vue'
 import Pagination from '@/components/Pagination.vue'
+import PrinterTestModal from '@/components/PrinterTestModal.vue'
 import ReceiptModal from '@/components/ReceiptModal.vue'
 import { useRouter } from 'vue-router'
 import { useArcStore } from '@/stores/arc'
@@ -19,6 +20,7 @@ const orders = useOrderStore()
 const auth = useAuthStore()
 const toast = useToast()
 const menuOpen = ref(false)
+const printerTestOpen = ref(false)
 const router = useRouter()
 
 // ---- ทำบิลย้อนหลัง: เลือกวัน แล้วไปหน้ารับออเดอร์ใหม่ ที่ใช้ราคา/ลงวันที่ของวันนั้น ----
@@ -176,6 +178,7 @@ const emptyText = computed(() =>
         <p>รับข้อมูลรายการออเดอร์แบบต่อเนื่อง<template v-if="!orders.hasSearch && windowText"> · แสดง {{ windowText }}</template></p>
       </div>
       <div class="tools">
+        <button type="button" class="filter__btn" @click="printerTestOpen = true"><AppIcon name="printer" :size="14" /> ทดสอบพิมพ์</button>
         <button v-if="canCreate" type="button" class="filter__btn" @click="openBack"><AppIcon name="clock" :size="14" /> ทำบิลย้อนหลัง</button>
         <!-- ช่วงเวลา: วันนี้ / เดือนนี้ — อยากดูย้อนหลังกว่านั้นให้ใช้ช่องค้นหาด้านบน (เลขที่ใบ / ลูกค้า / ช่วงวันเวลา) -->
         <div class="range" role="radiogroup" aria-label="ช่วงเวลา" :title="orders.hasSearch ? 'กำลังค้นหา: ค้นข้ามทุกวัน' : 'อยากดูย้อนหลังกว่านี้ ให้ค้นหาที่ช่องค้นหาด้านบน'">
@@ -283,6 +286,7 @@ const emptyText = computed(() =>
       </Pagination>
     </footer>
 
+    <PrinterTestModal v-model="printerTestOpen" />
     <ReceiptModal v-model="receiptOpen" :order="receiptOrder" @printed="afterReceipt" @skip="afterReceipt" />
 
     <BaseModal v-model="payOpen" title="ต้องการจ่ายเงินหรือไม่ ?" width="400px">

@@ -8,7 +8,7 @@ import { RECEIPT } from '@/config/receipt'
 const ESC = 0x1b
 const GS = 0x1d
 
-export function canvasToEscPos(canvas, { cut = true, feedLines = 3, band = 128, threshold = RECEIPT.threshold } = {}) {
+export function canvasToEscPos(canvas, { cut = RECEIPT.cut, feedLines = RECEIPT.feedLines, band = 128, threshold = RECEIPT.threshold } = {}) {
   const w = canvas.width
   const h = canvas.height
   const { data } = canvas.getContext('2d').getImageData(0, 0, w, h)

@@ -1,25 +1,31 @@
 import { http } from './http'
 import { RECEIPT } from '@/config/receipt'
 import { canvasToEscPos, toBase64 } from '@/utils/receipt/escpos'
+import { printUsb, usbSupported } from '@/utils/printer/webusb'
 
 /**
- * พิมพ์ใบเสร็จ — ไม่ใช้ QZ Tray มี 2 วิธี (เลือกได้ในหน้าต่างพรีวิว):
+ * พิมพ์ใบเสร็จ — ไม่ใช้ QZ Tray มี 3 วิธี (เลือกได้ในหน้าต่างพรีวิว):
+ *  - usb     : ส่ง ESC/POS จากเบราว์เซอร์เข้าเครื่องพิมพ์ทางสาย USB โดยตรง (Chrome/Edge)
  *  - browser : พิมพ์ผ่านเบราว์เซอร์ → ไดรเวอร์เครื่องพิมพ์ของระบบปฏิบัติการ (ใช้ได้กับทุกเครื่อง/ทุกพอร์ต)
  *  - escpos  : ส่งคำสั่ง ESC/POS ไปที่ API (POST /print/raw) แล้ว API ส่งต่อเครื่องพิมพ์ผ่าน LAN:9100 / CUPS / ไฟล์อุปกรณ์
  *              (ตั้งค่า PRINTER_* ในไฟล์ .env ของ rubber-pos-api) → ไม่มีหน้าต่างถามทุกครั้ง
  */
 export const PRINT_DRIVERS = [
+  { id: 'usb', label: 'USB ตรง' },
   { id: 'browser', label: 'ผ่านเบราว์เซอร์' },
-  { id: 'escpos', label: 'พิมพ์ตรง (ESC/POS)' },
+  { id: 'escpos', label: 'ผ่านเซิร์ฟเวอร์' },
 ]
-const KEY = 'pos.printDriver'
+// คีย์ใหม่: ค่าที่เคยเลือกไว้ก่อนมี USB ตรง จะไม่บังค่าเริ่มต้นใหม่
+const KEY = 'pos.printDriver.v2'
 
 export function getDriver() {
   try {
     const v = localStorage.getItem(KEY)
     if (PRINT_DRIVERS.some((d) => d.id === v)) return v
   } catch { /* ใช้ค่าเริ่มต้น */ }
-  return import.meta.env.VITE_PRINT_DRIVER === 'escpos' ? 'escpos' : 'browser'
+  const env = import.meta.env.VITE_PRINT_DRIVER
+  if (PRINT_DRIVERS.some((d) => d.id === env)) return env
+  return usbSupported() ? 'usb' : 'browser'
 }
 export function setDriver(id) {
   try { localStorage.setItem(KEY, id) } catch { /* ไม่เป็นไร */ }
@@ -61,5 +67,6 @@ function printViaBrowser(canvas) {
 }
 
 export function printReceipt(canvas, driver = getDriver()) {
+  if (driver === 'usb') return printUsb(canvasToEscPos(canvas))
   return driver === 'escpos' ? printViaApi(canvas) : printViaBrowser(canvas)
 }
